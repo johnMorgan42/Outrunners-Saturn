@@ -1,0 +1,18 @@
+/* What goes over the link cable: one kind of packet, once per frame from the lobby to the end of the race. */
+enum { C_CALL = 1, C_RACE, C_BYE };                 /* mode: in the lobby, in the race, leaving */
+enum { F_HEARD = 1, F_BRAKE = 2 };                  /* flags: the other's packets arrive here; brake lights */
+#define CABLE_VERSION 2
+typedef struct {
+    u16 sync; u8 version, mode;
+    u32 dice;                                       /* the higher one is the host */
+    s32 at;                                         /* on the road: segment << 15 */
+    s16 x; u16 speed;
+    s16 end; s8 turn; u8 depth;                     /* where its next stage begins */
+    u16 goal; u8 by, flags;                         /* its time at the goal, 0 = not there yet */
+    u8 go, pauses, picks, sides;                    /* ticks to the start; odd = paused; forks decided, a bit for each: right */
+    u16 spare, sum;
+} Packet;                                           /* 32 bytes */
+void cable_open(void);
+void cable_close(void);
+int cable_poll(Packet *in);                         /* the newest one that arrived; 0 = none */
+void cable_send(Packet *out);
