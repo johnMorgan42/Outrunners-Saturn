@@ -1,0 +1,13 @@
+# Everything the builder makes, and the games themselves, stay out of the repository
+/work/
+/disc/
+__pycache__/
+*.zip
+*.bin
+*.32x
+*.iso
+*.cue
+*.wav
+*.f32
+*.PCM
+*.RAW

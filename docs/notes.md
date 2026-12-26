@@ -1,0 +1,477 @@
+# Working notes
+
+These are the notes kept while the port was made, newest disc first. They were written for the working folder of that time: names such as capture/, ref/,
+gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
+Places such as 0x9DCC are addresses in the arcade's program.
+
+# OUTRUN45
+
+New since OUTRUN44:
+
+- **Virtua Formula, the ninth car** (see virtua-formula.md). Selectable from the start: one press left from the first car. Own engine, portrait, crash, pit crew ending (PARTY8 and SHOW8 as of 21:54, the crew faces the car), map, name entry and small car. On the title screen Left, Right, Left, Right, B, C, A plays the Mega Drive game's jingle and nothing else. No announcer or radio line for this car. No picture of it as a computer rival or over the link cable.
+- **One player always gets the winning ending**: without rivals the place still started at 8 (game_reset in src/main.c).
+- **Santa** at Northern Europe's finish: a crossing figure can have several pictures (moving_parts in convert.py, Mover.leady is how far each is to the side). The same for the bullfighter's cape in Spain, where the bull now runs behind the bullfighter. Not done: the arcade's sound code 0x49 during the sleigh's flight.
+- build.sh takes a third argument, the 32X game's ROM, only needed to make the ninth car's files again.
+
+Tested in Ymir: whole five-stage races with Virtua Formula in one player, and split screen with Speed Buster, on the easy clock (before the last changes to Spain's finish and the pit crew's pictures, which were tested by themselves); this car's ending in one player and split screen; a demo race with it; the jingle; the finishes in Northern Europe (one player, split screen) and Spain (one player). Not tested: link play, MiSTer, a real Saturn.
+
+# OUTRUN44
+
+New since OUTRUN43:
+
+- **Name entry as in the arcade** (convert_name.py, NAME.BIN, name_* in src/main.c). After the map: the certificate by the road, day turning to sunset, the crew of your car, cars passing, and the circle of letters that comes down and tilts. Left/right turn it, A, C or Start takes a letter, B or the left arrow takes one back, ED ends. 20 seconds, as in the arcade. Timing, places and colours measured from MAME, field by field.
+  - It appears if the time is among the best eight or is a course record. Not after auto drive, and not after Saturn Mode.
+  - Split screen: player 1, then player 2 (PLAYER 1/2 is ours, the arcade has a cabinet each). Either pad works.
+  - Then the BEST TIMES table for 8 seconds with the new rows marked, or until a button is pressed.
+  - The arcade's sound for the first letter is not on the disc (no room in SOUND.BIN): the horn of the second is used.
+- **Race text like the arcade**: PRE-STAGE yellow, stages 1 to 4 an orange number, FINAL STAGE red, lap time white while running and yellow after a checkpoint and the finish, TOTAL TIME yellow; level with the STAGE and LAP signs.
+- **Split screen, end of a race**: if one player had finished and the other ran out of time, the race ended 4 seconds later, in the middle of (or before) the celebration. It now waits for it (out_of_time in src/main.c).
+
+Tested in Ymir: name entry in one player and after a split-screen finish (two names); a split-screen finish with either player out of time; whole five-stage races on the easy clock in one player and split screen. Saving: Yabause ("TIMES SAVED"). Not tested: link play on this disc, MiSTer, a real Saturn.
+
+# OutRunners Saturn test: endings compared with the arcade
+
+`OUTRUN43.cue` + `OUTRUN43.bin` is the disc (both are inside OUTRUN43.zip). Keep them together and open the .cue in a Saturn emulator.
+
+Title screen: Start or A. Car selection: left/right, then Start or A; B goes back. Then the two boards: left automatic,
+right manual, Start or A. Options: up/down picks a line, left/right changes it (course, clock, song, players), A on SOUND TEST opens the sound test, Start begins the race. With split screen, player 2 picks a car next, with the second pad.
+With the link cable, pick "2, LINK CABLE" and start on both consoles: they find each other and load the race.
+
+In the race: left/right steer, A or C accelerate, B brake, Z/Y change gear up and down, L/R change song at any time, X, Y and Z held together auto-drive,
+Start pauses (up/down picks CARRY ON or TITLE SCREEN, then A; Start carries on).
+
+New in OUTRUN43
+- Endings: endings-won.mp4 (first place) and endings-lost.mp4 (second place) show all eight cars, the arcade on the left and this disc on the right. All 16 scenes were also
+  compared by program: the same pictures and colours. Changes: the car is shown as it stops (PARKED, parked_picture() in convert_party.py), Bad Boy drives on to
+  the road block (script event 4, DRIVE, rolling()), and each part of a figure takes its own colours (green and beige cloths were wrong).
+- TOTAL TIME is shown with Congratulations!. Kangaroos and other animals cross behind the finish in stages 21, 22, 26, 28 and 29 (PACES). They never appeared before.
+- Australia's sunset has 14 more colour steps, up to the finish (ref/scene21.npz).
+- Ocean Tunnel: the fish overhead were read from the wrong picture window near the end of the stage (shoal, convert.py).
+- Northern Europe: the aurora, and the lights on the Christmas trees (LIGHTS in convert.py, draw_lights()).
+- The song freezes on the pause screen and carries on from the same place (music_pause(), stream_pause()).
+- Checked in Ymir: whole five-stage races with two cars, a pause, a split-screen race to the third stage and a split-screen ending. Not checked: link play, MiSTer.
+
+New in OUTRUN42
+- COURSE in the options: FIVE STAGES, or ALL 31 IN ONE DRIVE (ARCADE MODE and SATURN MODE since OUTRUN43), for one player and split screen (not for the link cable, whose messages only know forks). The order is
+  the opening stage, the 15 courses eastbound, then the 15 westbound, each side by its depth (course[].after and .at in main.c; tour, TOUR, ENDS()).
+- Both sides of a fork lead to the same course. The picture signs before it are left out and the screen says what comes next. The goals of the ten last stages are
+  driven through: their crowd and party end 240 segments past the goal and the linking road takes over there. Only Kenya, the last of all, has its finish.
+- The clock works as always: every course adds the arcade's own time for it and what is left is carried over.
+- The best time is kept in the save file (Save.tour, one for both clocks) and stands below the options. Old save files still load. No map and no table after it.
+- Test flags: HOP=n hops from the start of every course to n segments before its end, HELPED_OK=1 lets auto-drive set times.
+
+New in OUTRUN41
+- While the race loads, the portrait of the chosen car is shown with LOADING at the bottom right, and its small picture drives along the bottom over the word as the
+  loading goes on (two in split screen). convert_load.py, loading_open() and the functions after it.
+- Every ending ran at twice its speed: the arcade's scripts count thirtieths of a second, not sixtieths. A figure that waits is also no longer taken away (event 2
+  of the scripts), which had removed the Smooth Operator's legs. All eight cars, first place and other places, were compared with the arcade picture by picture (times
+  and pictures match); all ten final stages were watched to the end.
+- Snow, crowds and hair went by the race clock, which stops at the finish. They have a clock of their own now (beat).
+- A car that starts from a standstill sways with spinning wheels, as recorded in the arcade for each car (ref/start/sway.json, sway() in convert_car.py,
+  swaying() in main.c; capture/brs.lua). It ends when the accelerator is let go. The orange car never does it and the pink one only shakes, as in the arcade.
+- Split screen: 1st and 2nd at the bottom left as in the arcade. When the lead changes the sign comes three times at twice its size and then shrinks (draw_place(),
+  timed from capture/tw2.lua). Link play still shows POS in text.
+- Player 2 picks a car with the second pad, and the driver beside it stands on the other side in a yellow shirt (ring_driver()).
+- What the tyres throw up can be drawn turned over in the arcade (bit 6 of the picture's command); that was ignored, so the water in Hawaii was the wrong way round.
+- Elephants (Kenya) and cyclists (China) were twice the arcade's size (its byte 0x44 is 0 for them).
+- Animals that belong together set off together, so that a reindeer no longer ends up in the sleigh behind it when you arrive slowly.
+
+New in OUTRUN40
+- A cloud comes from under any car that gains more than 160 units of speed in a 30th of a second without spinning its wheels (0x7979 sets it, 0x9A19
+  draws model 68). It belongs to speeding up, not to turns, and to all eight cars. squat_step(), draw_puff(). Its last picture is off the screen here and left
+  out. Split screen has no room for its pictures and shows the wheels' smoke at the same places.
+- The car leans back when it speeds up like that: it rises on the screen by up to 20 lines and the horizon sinks (0x7938). Hard braking does the opposite.
+- Smoke in a slide is the arcade's smaller cloud (model 60: the same pictures at three quarters of the size). The arcade shows the tyre of only one side
+  for the car of index 6, which goes round bends on two wheels. That is not copied.
+- Every car has its own view: the camera looks down by 232, 240, 272, 272, 272, 256, 400 and 320 of 4096 (0x208018, logged). It was 272 for all.
+- The background scrolls as logged in the arcade on steep roads, and its empty rows at the bottom are filled with the rows above, upside down. They showed as a
+  thin black strip at the opening stage's first dip.
+- The car of index 6 makes no smoke at the start, because it never spins its wheels there.
+- smoke-and-dust.png: all eight cars, arcade above, this disc below.
+
+New in OUTRUN39
+- The high beeps in crashes: effects 12 to 15 lie almost wholly in sound memory 0x30000 to 0x3FFFF, and no other effect does. The likely cause is that
+  the console's start-up jingle leaves the sound chip's effect processor (DSP) running, and it keeps writing its echo there. sound_init() now clears
+  that processor's program. An imitation of the fault (build with -DECHO, and -DNO_ECHO_FIX to leave out the fix) gave steady beeps, and none with the fix.
+  There is no real console BIOS here, so it is not proven on one. The skid is back at its full volume: it was not the cause.
+- Voice 12 is the announcer's welcome at the car selection. The arcade plays its voices from the sample bank of the music loaded last, and the recording
+  was made with the wrong one. Four of the radio presenter's lines and the second half of his lines about the cars had the same mistake. All were recorded
+  again (rec w1 to w4 in record/voices.sh). The 28 single-shot effects were compared with new recordings made after a race song, and are right.
+- The Road Monster's smoke and dust are 7 lines lower (3 in split screen).
+
+New in OUTRUN38
+- Eight songs from the Mega Drive version, after MEGA RADIO STATION in the song choice and with L/R in a race: MEGA DRIVER, TRAVEL SEAWARD,
+  DREAM FLYING, MEGA DRIVE TITLE, CAR SELECT, MODE SELECT, FINISH and STAFF ROLL. Files SONG30.PCM to SONG37.PCM.
+- The sound test has them too, with BEGINNER START (SONG38.PCM, 13 seconds, plays once), and shows the names of the music.
+- They were recorded from the Mega Drive game's sound test with record/mega.sh and packed by convert_mega.py. The songs themselves are in
+  ../../saturn-mega-drive-music/songs, not in this folder. The original stereo is mixed to one channel, like the port's other songs.
+
+New in OUTRUN37
+- Sound test, in the options after the car selection. Up/down picks EFFECT, VOICE or MUSIC, left/right the number, A plays, C stops, B goes back.
+  Crash sounds: 10 bounce, 11 light, 12 hard, 13 skid after a hard hit, 14 big crash, 15 skid after a big crash. Tyres: 03 and 04.
+- The three high beeps heard in crashes on a MiSTer: cause NOT proven. The arcade plays the same sounds at the same moments (capture/crash3.lua), and
+  a simulation of the MiSTer's sound chip (scsp_sim/, needs that core's source) played them all correctly. Best guess: the skid after a hard hit
+  (arcade sound 0x26), with three loud peaks near 1,250 Hz. It is half as loud now.
+- The engine went on after a race because nothing switched it off before the map. sound_quiet() does now.
+- Title: sprite flag 0x40 (mirrored) was dropped by convert_title.py, so all cars drove backwards.
+- Split screen and link play: the next stage is joined ahead of the leader, and the player behind had to drive the whole gap on plain road.
+  That player is now brought up to 48 road segments behind once the stage is loaded. So the gap shrinks to under about two seconds at each new stage.
+
+New in OUTRUN36
+- The dividers before a checkpoint and the red arrows behind it no longer crash the car. The arcade gives them hit type 3 (handler 0x12ACF, test
+  0x122E3, reaction 0x7D38): 15 fields of driving as if off the road. So the car slows and rumbles. The loss of speed was measured in the arcade
+  (capture/bump.lua). The barrier on the closed side and the post under the checkpoint sign are ordinary obstacles there, and still crash the car.
+- The tyre squeal was a loop of 0.8 seconds, cut where its note stands still, so it was one shrill tone. It is 2.1 seconds now, which is
+  how long the arcade's takes to come round, and a little quieter. It is heard when the wheels spin, often after a crash.
+- Gaps in pictures: sprites drawn with flag 0x100 use colour 15 as a colour, not as see-through. The endings, the crew thrown out in a crash and
+  the turned ignition key were read without that flag. All other pictures were compared with the flags in the arcade's program and recordings.
+
+New in OUTRUN35
+- MiSTer: OUTRUN34 could take minutes to load a stage and leave songs silent or skipping. The CD block's selector commands (0x30, 0x40 to 0x48)
+  work on after they have answered, and the next one is turned away (status 0x80) until the ESEL flag is up. The song reader did not wait or
+  ask again, so the sectors went nowhere. It does now. If a file still gets nothing for about six seconds, the song waits and the file goes first.
+  Confirmed on a MiSTer. It was reproduced in Ymir with a changed disc drive (source/ymir): commands turned away for 0.7 ms and 7 ms, slow seeks.
+- The announcer's crackle: the next piece of speech was written over the last 44 samples still being played. The margin is 700 samples now.
+- The title shows the arcade's TURN THE IGNITION KEY and its START sign. The rivals option is gone. Auto-drive needs X, Y and Z together.
+- Endings: the arcade draws the lowest depth first, the newest first at one depth, and nothing beyond 415. This was the wrong way round here.
+- Landmarks that grow (Spain, China, Japan, Germany, Russia) began at the size for the old stage's position on the linking road.
+- South America, Niagara Falls, Ocean Tunnel, France and Mediterranean keep their scenery up to the rocky tunnel mouth past the fork.
+
+Clock: ARCADE is the arcade's own time, and it keeps counting on the road between stages, so a few crashes can end the race.
+EASY stops the clock on those linking roads.
+
+Each race is the opening stage and five more (the arcade counts those as stages 1 to 5), with a fork at the end of all
+but the last. Keep left or right there to choose the road. The screen names both.
+
+    Opening    left San Francisco     right Grand Canyon
+    1  San Francisco          left Ocean Bridge      right Hawaii
+       Grand Canyon           left Niagara Falls     right South America
+    2  South America          left Ocean Tunnel      right Spain
+       Niagara Falls          left Switzerland       right Ocean Tunnel
+       Hawaii                 left Japan             right China
+       Ocean Bridge           left Hong Kong         right Japan
+    3  Spain                  left Mediterranean     right Egypt
+       Ocean Tunnel           left France            right Mediterranean
+       Switzerland            left Germany           right France
+       China                  left France            right Germany
+       Japan                  left Mediterranean     right France
+       Hong Kong              left Egypt             right Mediterranean
+    4  Egypt (from Spain)             left Hong Kong       right Australia
+       Mediterranean (from Spain, Tunnel)   left Japan     right Hong Kong
+       France (from Tunnel, Switzerland)    left China     right Japan
+       Germany (from Switzerland)     left Russia          right China
+       Germany (from China)           left Switzerland     right Northern Europe
+       France (from China, Japan)     left Ocean Tunnel    right Switzerland
+       Mediterranean (from Japan, Hong Kong)  left Spain   right Ocean Tunnel
+       Egypt (from Hong Kong)         left Kenya           right Spain
+    5  Australia, Hong Kong, Japan, China, Russia, Northern Europe, Switzerland, Ocean Tunnel, Spain, Kenya
+
+Auto-drive goes to the side you last pressed at each fork, and takes a different route after each finished race.
+
+After the last goal a time that is good enough goes into the best times: up/down changes the letter, A goes on, B goes back.
+The table also appears when the title screen is left alone for 15 seconds. 10 seconds later come the best times to three of the goals,
+the portrait of a car, and that car's demo race.
+Any button goes back to the title. A race with any auto-drive in it does not count.
+
+After a race, finished or not, the map shows the way you took: first close up, with your car driving past the landmarks, then the
+whole world. Any button skips it.
+
+## New since saturn-lap-times
+- While the view flies up to your car before the start, a flag with your number stands on it, in the colour the arcade gives that car (0x33A32), and the big number in
+  YOU'RE IN CAR NUMBER has that colour too. Made by convert_number.py.
+- The view itself now starts from as high up and as far away as in the arcade, and moves as it does there (view_back and view_tilt in src/main.c, measured from the size and place
+  of the arcade's car).
+- The car waits two road pieces further on, so the START gate is as close as in the arcade. The man with the starting flag and the signs on the gate's posts were drawn far beside
+  the road, where nobody saw them. They now stand where the arcade has them (0xEE75 counts from the middle of the road).
+- The radio presenter talks about the car you drive, from the first fork on and not in the last stage (0x1966C lists his scripts). SAYC0.BIN to SAYC7.BIN hold two lines for each car.
+  They are said in the pauses his other remarks leave, so not at chance places. For short pauses one line is said alone, which the arcade does not do.
+  In split screen he talks about the car that led at the first fork.
+
+## New since saturn-radio-station
+- After each checkpoint a small picture of your car, with your number on it, carries the lap time through the sky. It comes in from the right, stands and flashes for nine
+  seconds and leaves to the left, timed as in the arcade. Split screen has one for each player. Made by convert_lap.py, drawn by lap_draw in src/main.c.
+- The LAP clock starts again at every checkpoint, as in the arcade, after showing the finished lap for six seconds. It used to count the whole race. The best times still count
+  the whole race.
+- A hit that does not throw the crew out shows OUCH! below the car, or CRASH if it is harder, for one second (0x9AAD in the arcade program; byte 5 of the crash row decides).
+  Made by convert_sign.py from the third of the arcade's four sizes, and drawn larger and smaller. It is left out while a song's name slides past, because the two share their place in memory.
+- Fixed: in split screen a small N stood in YOU'RE IN CAR NUMBER.
+
+## New since saturn-announcer
+- MEGA RADIO STATION, the arcade's twelfth choice of music, with 18 songs of its own. Pick it in the options or with L/R in a race. Every stage has its own song, from the arcade's
+  list at 0x19458. As in the arcade (0x190F0), the song fades over two seconds when the view pulls back before a checkpoint, then comes a six-second jingle. If the next stage is not
+  there by then a filler plays, and fades over four seconds once it is. A presenter greets you, says a few words when a stage begins, and other words in the last stage.
+- His general remarks are mixed into the songs at chance places, about as often as in the arcade, so they come at the same places each time a song is played. His remarks about
+  the cars came later, see above.
+- Recorded with record/radio.sh, packed by convert_radio.py: SONG11.PCM to SONG28.PCM are the songs, SONG29.PCM the jingle. Each song is cut after whole rounds, at more than
+  two minutes, and starts again there. SAYL.BIN is the presenter's line for the last stage, and is read on the way to it.
+- Link play: each console plays its own choice of music.
+
+## New since saturn-nonstop-music
+- The announcer. He welcomes you at the car selection, says the car's name when it is picked, talks at the gear boards, says "you're in car number one" and READY at the
+  start line, and speaks at the finish, when time runs out and on the map. The welcome only plays in full if you wait before picking a car. Recorded with record/voices.sh, packed by convert_voices.py
+  (8000 Hz, 4 bits a sample) into SAYM.BIN, SAYB.BIN and SAYR.BIN. say_line in src/sound.c unpacks them into a small ring in sound memory. Which of the two "game over" lines
+  and which finish line belongs where is my reading of the arcade program.
+- The start. The view flies up to the car with YOU'RE IN CAR NUMBER 1 (or 2) on the screen, timed as in the arcade: 2 seconds to the car, READY after 4, GO after 5. The line-up
+  music starts when the view has arrived. The lettering is made by convert_number.py.
+- Forks. From well before every checkpoint until a little behind it the view is pulled back and up, and after the checkpoint an arrow below the car shows which
+  way was taken (convert_arrow.py). Distances are the arcade's; how far the view goes back was matched to pictures by eye.
+- The song's name slides past at the bottom when a song starts, in changing colours, as in the arcade (convert_ticker.py).
+- The program is in two files now: 0.BIN, and 1.BIN with everything that need not be fast (at 0x060E0000). SAYM.BIN and SAYR.BIN load at 0x060EC000, SAYB.BIN at 0x06086000.
+- Split screen draws 72 pieces of road ahead instead of 96. Kenya had many late frames in a test race; the whole race now has six.
+- Link play: both consoles need this disc. It does not count down in step with older ones.
+
+## New since saturn-seamless-stages
+- The song plays on through every stage change, in one player, split screen and link play. A Saturn cannot play an audio track while it reads files, so
+  the eleven songs are now files (SONG00.PCM to SONG10.PCM, 44.1 kHz, one channel as in the recording, 8 bits a sample with a shift for each 64 samples,
+  noise about 44 dB below the music). Up to 160 sectors, over seven seconds, wait in the disc drive's own memory while a stage loads.
+  The program unpacks them into a 32 KB ring in sound memory that one voice plays round and round (song_step in src/cd.c, stream_sector in src/sound.c).
+  If a load takes longer than that, the reader goes back for more of the song in between.
+- The car selection, line-up and map music are still audio tracks. The disc is less than half as large.
+- Eight sound effects are stored at a slightly lower rate to make room for the ring.
+- Fixed: a landmark of the next stage (China's palace, Spain's cathedral) showed as a black shape while the old background faded.
+- Fixed: a white strip could flash on the horizon after Germany, from reading past the end of its scenery list.
+- All 42 stage changes were filmed and looked at in OUTRUN29, and the ones with faults again after the fixes.
+- Link play: both consoles need the same disc. This one does talk to OUTRUN29.
+
+## New since saturn-link-play
+- No black screen between stages. The next stage's road is joined to the end of the linking road, far enough away to be out of sight.
+  Land and road colours blend, the old background fades into a plain sky, and the new one comes out of it. The arcade scrolls from one background to
+  the other, but it has both in memory, and the Saturn has room for one.
+- Automatic or manual is chosen on the arcade's two boards after the car. Player 2 gets the same gears as player 1, as before.
+- The arcade's own music: code 0x0F at the car selection, 0x0A at the line-up, the chosen song from GO, 0x0B on the map. The title and the demo
+  have no music, as in the arcade. Three more tracks on the disc (convert_tunes.py).
+- L and R change the song from the line-up on, also on the linking road, and the screen says so.
+- There are no computer rivals any more, and no option for them: the arcade has none when one plays.
+- Tyre smoke and spray are 3 lines lower, where the arcade has them on the screen (measured in 30 recorded pictures: foot of the smoke
+  at line 222 on average with the car straight).
+- Stage 28 (Ocean Tunnel at the end) starts five lanes wide and tapers to four, so that it fits the linking road.
+- Two linked consoles need the same disc: this one does not talk to OUTRUN28.
+
+## New since saturn-traffic-views
+- Link play: two consoles, each with this disc, joined by the link cable (the Japanese "Taisen Cable", HSS-0107). Each player has the whole
+  screen and picks a car on their own console. If both pick the same car, one of them gets the next one.
+- Whoever reaches a fork first chooses the road for both, and if both get there at once one console's word counts. First and second place go by the
+  times at the goal. Start on either console pauses both.
+- With the cable out for about 3 seconds the screen says THE LINK IS LOST, and both go on alone. The same goes for a player who leaves.
+- Each console works out its own race and tells the other where its car is, 30 times a second. So traffic is not exactly the same on both, a crash of
+  the other car is not shown as a tumble, and each player has a clock of their own. There are no computer rivals, as in the arcade.
+- Tested only with two emulators joined together: Mednafen 1.29.0 with a link port added (teststub/link/ has its three changed source files from src/ss, link1.sh and link2.sh).
+  It has never run on two real consoles. The serial port settings follow code by others that did (the link cable code for Jo Engine), but
+  carrying the bytes by DMA is my own reading of how the chip works. MiSTer's Saturn core has no link port.
+
+## New since saturn-car-portraits
+- Traffic is seen from as high up as in the arcade: level road shows the second of its three views (0x13A37), the discs before showed the first.
+  10 stages have two or three views, for uphill and downhill. The others have the level one, because memory is short.
+- Vehicles of one kind share their pictures between colours. That leaves room for sharper scenery in 15 stages.
+- The arcade's traffic has no brake lights, so it has none here either.
+
+## New since saturn-demo-races
+- "OutRunner of OutRunners": the best time to each of the ten goals, three each time, over the arcade's own moving pictures. They start with
+  the arcade's names, cars and times (5'00"00). A faster time takes its place, also when it is too slow for the table of eight.
+- The arcade's eight car portraits, with the name flying in. The portrait of the next demo's car stays up while its road loads.
+  The name does not flicker as in the arcade, and leaves with the picture.
+- The small car turns round in six steps. PRESS START takes the place of INSERT COINS.
+- Start pauses the race and the music, on either pad. Before, it went straight back to the title.
+- An OUTRUNNERS1 file of an older disc is read as it is and saved again in the new, slightly longer form. An older disc cannot read that.
+
+## New since saturn-moving-title
+- Demo races, as in the arcade: each of the eight cars in turn on its own road, with the arcade's three hints and their timing (two player
+  racing, who chooses the next stage, and the radio with the hand). The car drives itself.
+  Each begins at the start of its stage. I have not checked where the arcade begins each one. They do not touch the best times or your options.
+
+## New since saturn-close-up-map
+- The title moves as in the arcade: sky, road and palms slide past, the logo comes together and glints, birds circle, and the eight
+  cars drive by, large ones on the road and small ones through the logo. It runs at 30 frames per second. PRESS START takes the place of
+  INSERT COINS.
+- Loading the menu takes about a second longer for it.
+
+## New since saturn-car-selection
+- After a race the map zooms in, your car (or both) drives the way you took past 35 landmarks, most of them moving, and the map
+  zooms out to the world with your roads lit. There is one close-up for each way round the world, with the arcade's own speeds and view.
+- When a race ends early the car stops half way along the road of its last stage. That is my own choice.
+- With two players the second car follows 14 fields behind the first, which is also my own choice.
+
+## New since saturn-tyre-spray
+- The car selection moves as in the arcade: the eight cars stand in a ring that turns, the driver steps aside and leans on the next car,
+  the crowd dances, and the wheel and pedal signs move. It takes less room than the eight still pictures did.
+
+## New since saturn-split-screen-lights
+- Beside the road the tyres throw up what the arcade's do: dust, green and brown leaves, petals in Japan, mud, water and snow.
+  Each stage has its own list of what lies where, for both sides of the road.
+- The WEST BOUND and EAST BOUND sign comes up before the first fork.
+- Split screen has the arcade's clock, STAGE plate, READY and GO in both halves.
+
+## New since saturn-split-screen-crashes
+- Split screen has brake lights, turning wheels, hair that moves, and the crew's celebration when a player takes the lead.
+- Birds are heard in the jungle of South America (0x1322D, code 0x51, on five pieces of the road), and there is a call at the start
+  of Kenya (0x13288, code 0x23).
+
+## New since saturn-split-screen-finish
+- In split screen the crew are thrown out in a big crash too, under the CRASH sign, each in their own half.
+- The helicopter's rotor turns, and birds, camels, kangaroos and elephants move their wings and legs.
+- The finish scenes play all of the arcade's own sounds. Seven were missing or had stand-ins.
+
+## New since saturn-world-map
+- Split screen has the finish scenes: each player sees their own car's scene for winning or losing in their half.
+- Split screen also has tyre smoke and the arcade's speedometer.
+- Fixed: in split screen player 1's car vanished while a tall landmark stood in player 2's half (seen in Russia and Spain).
+- The rev counter drops to nothing once the car is parked at the finish.
+
+## New since saturn-crashes-and-crowds
+- The arcade's world map, one for each way round the world. Your roads light up one by one, with turning checkpoint signs, a small
+  picture of your car (or both cars), FINISH, and the east bound or west bound sign.
+- How a race that ends early looks on the map is my own choice, because I have not recorded one.
+
+## New since saturn-crew-and-lights
+- In a big crash the crew are thrown out and get back in, each of the 16 in their own way, under the arcade's CRASH sign.
+- When you gain a place the crew celebrate.
+- Brake lights on your car and the rivals, and wheels that turn on your car.
+- Crowds wave, windmills turn, the carousel goes round and the waterfall spray moves.
+- One player only, except for the crowds and other scenery.
+
+## New since saturn-songs-and-times
+- Every car's own scene at the finish, one for first place and one for any other place, 16 in all, and the arcade's
+  Congratulations picture. With one player only. The time each scene stays is taken from one recording of the blue car.
+- The crew sit in the cars, with hair that moves in the player's car.
+- READY and GO, the start lights, tyre smoke, and the arcade's own lettering, clock, rev counter, speed and gear plates.
+  The clock starts at GO.
+
+## New since saturn-split-screen
+- All eleven songs of the arcade game at full length, under the names in its own list (0x1942C: the top byte of each pointer is
+  the song's code). MAGICAL SOUND SHOWER, PASSING BREEZE, SPLASH WAVE, PICTURE THE RIVERS, BLOW YOUR COOL, LOOKING FOR THE RAINBOW,
+  SPEED KING (the old RACE THEME), ADVENTURE, SONIC CONTROL, LAST WAVE, JINGLE BELL. The disc is three times as large for it.
+- Eight best times with names, and the options, kept in the console's backup memory as OUTRUNNERS1 (src/best.c). It uses the
+  backup routines in the console's BIOS. Tested with Yabause's own version of them, not yet with a real BIOS. Without them, or
+  with full memory, the screen says CANNOT SAVE HERE and the game carries on.
+- The two nearest rivals are heard, each with its own engine from the arcade, on the side they are on.
+
+## New since saturn-forks-and-cars
+- Two players on a split screen, one pad each. There are no computer rivals then, but traffic stays.
+- The clock is shared. Memory holds one stage, so whoever is in front at the checkpoint chooses the road for both.
+- The next stage starts once both are past the fork. The gap between the players carries over, up to 200 segments. Somebody who is
+  much too far behind is brought up to the fork after five seconds.
+- Reading the pads takes far less time: they were asked to answer as late in the frame as possible (SMPC IREG1 bit 1).
+  With one player the processor now has more than half of every frame to spare.
+- In split screen both cars use player 1's engine sound, to the left and right.
+
+## New since saturn-changing-skies (there was no separate OUTRUN11)
+- The road really splits. After the checkpoint come the arrows, the barrier and the gate, then the arcade's linking road, and the
+  next stage loads while you drive. There is no loading screen after the opening stage has started.
+- After the last goal the car drives itself to the crowd at the end of the road, and the total time and position are shown.
+- Title screen and car selection, using pictures taken from the arcade game, and an options screen of my own.
+- All eight cars can be driven, each with the arcade's own gears, engine pull, grip, crash table and engine sound. The other seven are the rivals.
+
+## Found in the arcade program (V60 addresses)
+- Road path 0xFD78 (scripts at 0x3CC00), projection 0x10062, camera 0xA632 and 0xAABC.
+- Road script flag: 1 toggles the left edge drop, 2 the right, 3 both. The nearest road segment decides it for the whole
+  view (0x16D57), and lanes change only once the road has its new width (0xFEB5).
+- Road script flag 5 (stages 10, 21 and 24 only) starts a change of scenery: all tile colours fade and the background is
+  swapped, numbered 0x2A + stage (0x1768B, forced by 203[R25]).
+  Until it is done the background turns four times as fast, so that each half can be swapped out of sight.
+- The arcade changes stage number at the fork. The new stage's own road (and scenery list) starts 417 segments later.
+- Moving sea and light: background pages 49, 59, 69, 79 in turn (0x1789C every 2 ticks, 0x1791C every 3, without 79).
+- Tyre spray: 0xB52F, called from 0xA17E. Two lists per stage at 0xB78C (right edge, left edge): up to which segment, two distances past
+  the road's edge, and a kind for each. Kinds lead to models (0x9F2C), colours (0x9F0C) and picture counts (0x9F6C).
+- The WEST BOUND and EAST BOUND sign is 0x13296. The object at 0x12A20 in Northern Europe is the aurora, drawn every other frame.
+- Landmarks: per-stage lists at 0x181B8, drawn by 0x17D70, 0x17E1B, 0x17EF2 and 0x180CB. 0x17BFB cycles colours (start, stop, list, period) and
+  0x17CAA fades them (time, list of from, to, place, copies, speed). Both count 1/30 s from when the background loads, on the linking
+  road, taken here as 167 before the stage starts.
+- Linking road, counted from the checkpoint: 88 segments straight, the fork, 64 straight, 68 bending 10 one way, 82 straight, 68 bending
+  back, 48 straight. Going left bends left first. Arrows stand every 8 segments. The last entry of a scenery list holds the pointers to
+  the right and left lists that follow it.
+- Goal: speed is held to 44544, and the car stops 398 segments after the last checkpoint, 6 before the crowd.
+- Background tile banks: table at 0x17B7F, by background number (2 x parent stage + side).
+- Next stages: 0 left 2, right 1; 1 left 4, right 3; 2 left 6, right 5 (checked by driving there in MAME).
+- Handler 0x12906 is scenery with cycling colours: its entry holds a pointer to a list of palette sets, one for each tick, with a
+  negative number at the end to jump back by.
+- Things that move: 0x12DB7 (birds: appears at a distance, then a speed each way), 0x12EA2 (the same after a drop), 0x12BAE (camels,
+  elephants: waits, then changes model and walks), 0x12CAA (kangaroos, as fast as the player), 0x131A5 (start balloons).
+- Road page table 0x17148: pages 41/42 over 51/52, 61/62 or 71/72 for 3, 4 or 5 lanes; 45/46, 55/56 and so on
+  are the versions with no ground beside the road.
+- Scenery with mip levels: 0xF5C8 and 0xF916, tables 0x159AFC and 0x1598CC (four versions).
+  Scenery without: 0xEAE4, mode 9 at 0xEE75.
+- Mirrored pairs: 0x129AB and 0x12B84. Checkpoint and start marshals: 0x1307E and 0x13104.
+- Traffic: spawner 0x1376C, lists at 0x2E1F0, vehicles 0x138EB, 0x13AF9, 0x13BA3, drawn by 0xED82. A list entry has
+  a difficulty level; this disc uses every entry, so there is more traffic than at the arcade's easy settings.
+- Hit areas: four numbers after each scenery entry (z max, z min, x min, x max), tested at 0x122E8 and 0x123AF.
+  The player's area is 160 long and 40 each side (0x126BC).
+- Time: counter at 0x209012 in 1/30 s, set at 0xC687 (1200) and extended at 0xC6F0. Recorded extensions: 960 on
+  entering either stage 1, 1020 on entering stage 2,
+  930 stage 3 and 1200 stages 4 and 5 (counted as in the table above).
+- Gears: ratio lists at 0xB08C (pointers 0xB04C), engine pull by speed at 0xB100 (pointers 0xB0C0), per car, automatic then
+  manual. Gear at 0x209062, revs at 0x209070, speed at 0x209074. Drag and slope are fitted to recorded runs of the yellow car,
+  because I did not decode that part, and the rivals use the same drag. Wheelspin limits are per car (pointers 0xADCC).
+- Crashes: state 5 at 0x7D1B, table pointers per car at 0x804A, 32 rows of 16 bytes chosen by the force of the hit.
+- Cars: index 0 to 7 at 0x209060. Rear-view pictures at 0x926C, colours at 0x9510 (both per car). Linked racers are
+  listed at 0x208308 and drawn from 0x974C.
+- Sound: codes go through a queue at 0x208801 (routine 0x11EB8). Engine and tyres go straight to 0x700710 to 0x700718:
+  rev counter at 710, engine kind at 713 (per car, table 0x12026), tyre sound at 718 (1 braking, 3 sliding, 2 taken as off-road).
+- Song codes: names and codes at 0x1942C. The codes at 0x19458 are other, short versions (F3, EC, F1 ...) for the song choice.
+- Crash sounds: last bytes of each crash row (32, 31, 33+26, 34+27, the second 10 fields later). Traffic: bytes 4 and 5
+  of the vehicle type (passing, and horn).
+- Finish scenes: started by 0x14694, scripts listed at 0x14A20 (two for each car: first place, other places), one for each figure, run by
+  0x14846. A step is a word whose bits say what follows: wait, repeat the last step, next picture, start at picture, move x, set x,
+  move y, set y, change size, set size, change depth, set depth, set model, set colours, sound, and special (0 scene over, 1 remove,
+  2 hide, 3 turn round). Animation lists end with 0 stop, -1 again, -2 and another model.
+- Crew: models at 0x9DEC and 0x9DFC, colours at 0x9E1C and 0x9E2C, places for each picture of the car at 0x18D25C, drawn from 0x974C.
+- Thrown crew: 0x14108, models at 0x1440E and 0x1441E, colours at 0x1442E and 0x1443E, one frame for each 1/30 s, placed 34 above the
+  foot of the car. The CRASH sign is model 47. Gesture when a place is gained: 0x141F4, models at 0x1444E and 0x1445E, moved by
+  0x14360 and 0x14380.
+- Car colours: five sets for each car from the one at 0x9510: as it is, wheels turned, brake lights, both. The wheels change every
+  fourth field (measured from a recording).
+- Waving scenery: 0x12AF4, 0x12B84, 0x129AB and 0x1351E step through the frames of their model; the model's first byte is the time for each.
+- Start lights: 0x12FBC, one step every 30 ticks before GO. Congratulations is sprite 4035.
+- Sprite parts store y before x. render_world.py in rom-map reads them as x, y.
+- rom.palette in render_world.py misses some sprite colours (green palms); convert.py takes those from the capture.
+
+## Simplified or missing
+- In stages 13 to 20, 25 and 26 some of the largest close-up pictures are stored at half size, so they look blockier up close.
+- For Bad Boy and Wild Chaser many pictures of the thrown crew are stored at half size. In a few tumbling pictures the crew are
+  also still in the car.
+- In split screen the hair has two pictures instead of four. The big fire in Bad Boy's winning scene is blocky.
+- Sound effects with no high notes are stored at 4 to 11 kHz to make room for those of the finish.
+- The car selection has no countdown, and the chosen board does not slide aside.
+- For Road Monster some of the largest tumbling pictures are stored at half size.
+- Rivals use three pictures each. Braking and coasting are approximate.
+  When the crowd, checkpoint and stage sounds play is my reading of a recorded race. Not every stage has
+  the uphill and downhill views of vehicles. Tumbling and traffic pictures use 14 colours each.
+  Off-road drag is approximate.
+- The water spray uses 4 of its 18 pictures, dust on the opening stage 3 of 5, and Switzerland has dust in place of brown leaves and mud.
+- Backgrounds and their colours are copied from the arcade's video memory running in MAME (ref/). capture/ has the scripts:
+  capt3.lua with runs3.sh records a stage's colours and background as it is driven, and scene.py packs that into ref/scene*.npz.
+  jump.sh N goes to stage N straight after the opening stage (paths inside are from the test machine).
+
+## Stage files
+Things that move have one byte with their scale (bits 0-1), pictures less one (2-4) and 1/60 s for each picture (5-7).
+RING.BIN (car selection, made by convert_ring.py) loads at 0x00240000 behind MENU.BIN. ref/menu/ring.npz is the recording it is made from:
+every sprite of a full turn each way, by capture/cap_sel4.lua with pk.py and mkring.py.
+BOARD.BIN (the two gear boards, made by convert_board.py from ref/menu/board.npz, recorded with capture/tm.lua and mkboard.py) loads at 0x0022B000.
+CLOSE0.BIN (east) and CLOSE1.BIN (west), the close-up maps, are made by convert_close.py from ref/map/close.npz. They load at 0x06018000
+after a race, in the place of the stage. The recording was made with capture/capm.lua, runsm.sh, lm.py and mkclose.py.
+DEMO.BIN (the hints, at 0x002ED000 during a demo race) is made by convert_demo.py from ref/menu/demo.npz, recorded with capture/capd.lua
+and mkdemo.py.
+IDLE.BIN (letters, small cars, banner), COURSE0.BIN to COURSE9.BIN (goals, in the order of the list above) and PORT0.BIN to PORT7.BIN (cars) are
+made by convert_idle.py from ref/menu/idle.npz, recorded with capture/capi.lua and mkidle.py. They load at 0x06018000 while the title is left alone.
+MENU.BIN (two world maps, 256 colours each, then the map's signs, made by convert_map.py) loads at 0x00200000 while the menu is up.
+TITLE.BIN (sky and road, at 0x002DB000) and TITLE2.BIN (everything that moves over them, at 0x06094000, where the car goes later) are the
+title, made by convert_title.py from ref/menu/title.npz. The recording was made with capture/capb.lua and mktitle.py.
+DUO0.BIN to DUO7.BIN (split screen: car files at half size, without rivals, all with room for the same bytes of pictures) load at 0x06094000 and 0x060A4000.
+PAIRnn.BIN (split screen, made by convert_two.py) takes the place of STAGEnn.TEX. It holds all pictures of a stage, the largest at half
+size, and they all stay in VDP1 memory, because the players may be anywhere.
+CAR0.BIN to CAR7.BIN (the player's car, the seven rivals and the crash table): the chosen one loads at 0x06094000.
+SHOW0.BIN to SHOW7.BIN (finish scenes for split screen, half size, made by convert_show.py) load at 0x002CE800 and 0x002E6800.
+PARTY0.BIN to PARTY7.BIN (finish scenes, made by convert_party.py) load at 0x002CE800 with the last stage. Their pictures replace those of
+tumbling and of the rivals after the finish.
+THROW0.BIN to THROW7.BIN (thrown crew and gestures, also by convert_party.py) load at 0x002F5000 with the car. Their pictures borrow the
+place of the spins and of the rivals turning hard, which are copied back afterwards.
+HUD.BIN (lettering and dials, made by convert_hud.py) loads at the start.
+SOUND.BIN loads into sound memory, and ENG0.BIN to ENG7.BIN replace its engine samples by those of the chosen car. SONG00.PCM to SONG10.PCM are the songs, made by convert_songs.py, SONG11.PCM to SONG29.PCM the radio station's. TRACKS.BIN lists where each song and track starts and ends on the disc.
+STAGEnn.BIN (road, scenery lists, tiles, colours) loads at 0x06018000, STAGEnn.TEX (sprites) at 0x00200000.
+convert.py plans which sprite sizes to copy into VDP1 memory at which point of the road.
+
+## Building
+record/record.sh, record/songs.sh, record/tunes.sh, record/voices.sh and record/radio.sh record the sounds, songs and other music in MAME into rec/, then `sh build.sh orunners.zip ../../rom-map`. Needs gcc-sh-elf, xorriso, ffmpeg, python3 with numpy and Pillow.
+gen/SOUND.BIN and gen/ENG?.BIN are included; delete SOUND.BIN to make it and the song tracks again from rec/ (needed once, the tracks are not in
+this folder).
+blobs/ is boot header code from libyaul. teststub/ holds a stand-in boot ROM and the scripts used to run the
+disc in Mednafen without a Sega BIOS (paths inside are from the test machine).
