@@ -4,6 +4,34 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# 60 pictures a second (test, on a branch of its own)
+
+New since OUTRUN47:
+
+- **60 pictures a second in a race**, in one player, in split screen and in the demo races. Link play stays at 30: it could not be tried here.
+- **The game itself still counts 30 steps a second**, so speeds, clock, traffic and every timing measured from the arcade stay as they were. Every other picture shows the cars,
+  traffic, moving figures and the view halfway between the last two steps (keep_places, halfway in src/main.c). `due` in game() counts the fields that the game is behind. If a picture
+  is late, the next one catches up, so the game does not run slower. Animations, sprite colours and the text on the screen still change 30 times a second.
+- **Where the time came from**: the pads are asked in one field and read in the next (pad_ask, pad_take: 2.3 ms of waiting saved), and the music is copied in the fields without a step.
+  The second SH-2 and extra memory are not used.
+- **Pause shows how it went** since the race began or since the last pause: pictures shown of those there was time for, then how often the processor (CPU) or the sprite chip (VDP1) was late.
+- game_step and what it calls are compiled for size, to make room: the program had 148 bytes left below the stage data.
+
+Measured in Mednafen 1.29 with its full cache emulation: the car driving itself among seven rivals, about 35 seconds from the start of each of the 31 stages. The numbers are the lowest and highest stage.
+
+| | OUTRUN47 | this |
+|---|---|---|
+| Time for one picture | 33.4 ms | 16.7 ms |
+| Processor, middle | 9.3 to 12.0 ms | 6.6 to 9.5 ms |
+| Processor, 95 in 100 are below | 14.2 to 17.1 ms | 10.0 to 13.0 ms |
+| Sprite chip, 95 in 100 are below | 5.2 to 11.5 ms | 5.1 to 11.5 ms |
+| Late pictures | none | 32 of 64871 |
+
+- 21 of the 32 are the sprite chip's, in Japan (stages 11 and 23). A whole race in split screen had 58 late pictures of about 15600, most of them in the opening stage and Ocean Tunnel.
+- The car's place on the road was compared with OUTRUN47 field by field on all 31 stages: no drift.
+- Also tried in Mednafen: a whole race in one player and one in split screen, big crashes, the goal and its party, pause, menus, a demo race. Not tested: a real Saturn, MiSTer, link play.
+  The emulator's times are only close to a real console's.
+
 # OUTRUN47, given out as Outrunners 1.1
 
 New since OUTRUN46:
