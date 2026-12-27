@@ -4,6 +4,19 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# OUTRUN46
+
+New since OUTRUN45:
+
+- **The picture on a real Saturn**: regular stripes over everything and a torn background, on every screen (issue 1). The cause was the table of who may read the VDP2's
+  video memory in each of the eight steps of a cycle (registers 0x10 to 0x1E). A step for the processor has to be one in both halves of bank A or B, and the step before its first one
+  has to be free in both (VDP2 manual, 3.3). In bank B the processor had steps in which the other half was read for the background's map or for the text, and nowhere was the step
+  before free. The emulators we use do not show this. Changed in video_init, loading_open and menu in src/main.c.
+- Nothing else is different from OUTRUN45.
+
+Tested in Mednafen: title, best times, car selection, options, loading screen, and driving through the opening stage into the first stage, in one player and in split screen. On a Japanese Saturn with a Saroo a race runs well
+and the garbling is gone. Not tested: the course map, link play, MiSTer.
+
 # OUTRUN45
 
 New since OUTRUN44:

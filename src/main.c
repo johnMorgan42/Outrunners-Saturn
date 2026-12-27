@@ -112,10 +112,13 @@ SMALL static void video_init(void)
     VDP2(0x00) = 0;                                 /* display off while loading */
     for (i = 0x0E; i < 0x120; i += 2) VDP2(i) = 0;
     VDP2(0x0E) = 0x1300;                            /* 4 banks, 2048 colours */
-    VDP2(0x10) = 0xEEEE; VDP2(0x12) = 0x45EE;       /* A0, A1: road and background tiles */
-    VDP2(0x14) = 0xEEEE; VDP2(0x16) = 0x45EE;
-    VDP2(0x18) = 0x01EE; VDP2(0x1A) = 0xEEEE;       /* B0: their maps */
-    VDP2(0x1C) = 0x2EEE; VDP2(0x1E) = 0x6EEE;       /* B1: HUD */
+    /* Who may read the video memory in each of the eight steps of a cycle: E the processor, F nobody. A real console, unlike the
+       emulators, needs a step for the processor to be one in both halves of A or of B, and the step before its first one to be
+       free in both (VDP2 manual, 3.3). Otherwise the other half reads rubbish: stripes in the text and a torn background. */
+    VDP2(0x10) = 0xEEEE; VDP2(0x12) = 0x45FE;       /* A0, A1: road and background tiles */
+    VDP2(0x14) = 0xEEEE; VDP2(0x16) = 0x45FE;
+    VDP2(0x18) = 0x01FE; VDP2(0x1A) = 0xFFEE;       /* B0: their maps */
+    VDP2(0x1C) = 0x2FFE; VDP2(0x1E) = 0x6FEE;       /* B1: HUD */
     fill32(VDP2_VRAM + HUD_MAP, 0x006F0000 | HUD_CHR / 32, 0x4000);
     fill32(VDP2_VRAM + LINETAB, 0, 0x800);
     hud_colours();
@@ -2694,7 +2697,7 @@ COLD static void loading_open(const char *list)
     loading.ride[0] = cars[chosen]; loading.ride[1] = cars[chosen2];
     copy32(VDP1_VRAM + LOAD_TEX, cars + CARS_ALL, 76524 - 512 - 320 * 224 - 12 * CARS_ALL);
     video_init(); set_fade(255);
-    VDP2(0x10) = VDP2(0x14) = 0x44EE; VDP2(0x12) = VDP2(0x16) = 0xEEEE;     /* first two banks: one picture of 256 colours */
+    VDP2(0x10) = VDP2(0x14) = 0x44FE; VDP2(0x12) = VDP2(0x16) = 0xEEEE;     /* first two banks: one picture of 256 colours */
     picture_open((const u8 *)TEX_MEM);
     hud_print(32, 24, "LOADING");
     VDP2(0x20) = 0x0005; set_fade(0);
@@ -3513,8 +3516,8 @@ SMALL static void menu(int songs)
         if (songs) music = save.music % songs;
     } else if (tour) save_store();                  /* a new best time */
     set_fade(255);
-    VDP2(0x10) = 0x44EE; VDP2(0x12) = 0xEEEE;       /* first two banks: one picture of 256 colours */
-    VDP2(0x14) = 0x44EE; VDP2(0x16) = 0xEEEE;
+    VDP2(0x10) = 0x44FE; VDP2(0x12) = 0xEEEE;       /* first two banks: one picture of 256 colours */
+    VDP2(0x14) = 0x44FE; VDP2(0x16) = 0xEEEE;
     VDP2(0x28) = 0x0012; VDP2(0x3C) = 0x0010; VDP2(0x9A) = 0;
     VDP2(0xF0) = VDP2(0xF2) = VDP2(0xF4) = VDP2(0xF6) = 0;      /* no sprites: their picture was never cleared */
     VDP2(0x20) = 0x0005;
