@@ -4,8 +4,8 @@ Needs git, make and gcc: it fetches and builds the emulator core Genesis Plus GX
 Writes NN.wav for convert_mega.py, NN counting the sound test's list from 00 SPEED KING, and jingle.wav for jingle.py."""
 import os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
-import numpy as np
 import wave
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE, VERSION = "https://github.com/libretro/Genesis-Plus-GX", "5d0164bc3f6795c84bc1f0035554743d14604acc"
@@ -31,6 +31,13 @@ def player(work):
     return fe
 
 
+def cut_jingle(source, target):
+    """So long, and beginning so late, that it fits the converter"""
+    with wave.open(source) as w: head = w.getparams(); x = np.frombuffer(w.readframes(-1), "<i2").reshape(-1, 2)
+    at = int(np.argmax(np.abs(x.astype(int)).max(1) > 200)); x = np.pad(x, ((ONSET, LENGTH), (0, 0)))[at:at + LENGTH]
+    with wave.open(target, "wb") as w: w.setparams(head); w.writeframes(x.tobytes())
+
+
 def main(rom, out, work, jobs):
     os.makedirs(out, exist_ok=True); os.makedirs(work, exist_ok=True); rom, out, work = map(os.path.abspath, (rom, out, work))
     names = [n for n in [*(f"{i:02d}" for i in SONGS), "jingle"] if not os.path.exists(f"{out}/{n}.wav")]
@@ -45,9 +52,7 @@ def main(rom, out, work, jobs):
         if name != "jingle": play(name, ["load bgm", *right * int(name), "run 40", f"wav {part}", "run 5 C", f"run {SECONDS * 60}", "endwav"])
         else:
             play(name, ["load bgm", "run 5 D", "run 30", *right * EFFECT, "run 40", f"wav {part}", "run 5 C", "run 100", "endwav"])
-            with wave.open(f"{work}/{part}") as w: head = w.getparams(); x = np.frombuffer(w.readframes(-1), "<i2").reshape(-1, 2)
-            at = int(np.argmax(np.abs(x.astype(int)).max(1) > 200)); x = np.pad(x, ((ONSET, LENGTH), (0, 0)))[at:at + LENGTH]
-            with wave.open(f"{work}/{part}", "wb") as w: w.setparams(head); w.writeframes(x.tobytes())
+            cut_jingle(f"{work}/{part}", f"{work}/{part}")
         os.replace(f"{work}/{part}", f"{out}/{name}.wav"); return name
 
     play("menu", MENU)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack the songs of the Mega Drive version that the port did not have. usage: convert_mega.py RECDIR OUTDIR     (recordings: record/mega.sh)
+"""Pack the songs of the Mega Drive version that the port did not have. usage: convert_mega.py RECDIR OUTDIR [NUMBER...]     (recordings: record/record_mega.py; only these numbers of the sound test)
 SONG30.PCM to SONG37.PCM, SONG38.PCM is the thirteen seconds of BEGINNER START; the format is that of convert_songs.py.
 Each song is cut after so many rounds that it lasts more than two minutes, and there it starts again."""
 import sys, wave
@@ -11,8 +11,8 @@ SONGS = [(10, "MEGA DRIVER"), (34, "TRAVEL SEAWARD"), (31, "DREAM FLYING"), (33,
          (37, "MEGA DRIVE MODE SELECT"), (39, "MEGA DRIVE FINISH"), (40, "MEGA DRIVE STAFF ROLL"), (38, "BEGINNER START")]
 
 def spectra(x, hop=441):                            # one line per 10 ms
-    edge = np.unique(np.geomspace(3, 900, 41).astype(int)); fr = np.lib.stride_tricks.sliding_window_view(x, 2048)[::hop]; win = np.hanning(2048)
-    e = np.concatenate([np.add.reduceat(np.abs(np.fft.rfft(fr[i:i + 2000] * win)), edge, 1)[:, :-1] for i in range(0, len(fr), 2000)])
+    edge = np.unique(np.geomspace(3, 900, 41).astype(int)); n = (len(x) - 2048) // hop + 1; win = np.hanning(2048); at = np.arange(2048)
+    e = np.concatenate([np.add.reduceat(np.abs(np.fft.rfft(x[np.arange(i, min(i + 2000, n))[:, None] * hop + at] * win)), edge, 1)[:, :-1] for i in range(0, n, 2000)])
     e = np.diff(np.log1p(e * 60), axis=0); return e - e.mean(0)
 
 def round_of(x):
@@ -44,5 +44,6 @@ def song(arg):
     return f"song {i} {name}: {len(s) / HZ:.1f} s, level {s.std():.0f}, {note}"
 
 if __name__ == "__main__":
+    todo = [s for s in enumerate(SONGS, 30) if not sys.argv[3:] or str(s[1][0]) in sys.argv[3:]]
     with ProcessPoolExecutor(3) as ex:
-        for r in ex.map(song, enumerate(SONGS, 30)): print(r, flush=True)
+        for r in ex.map(song, todo): print(r, flush=True)

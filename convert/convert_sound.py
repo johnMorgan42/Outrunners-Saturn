@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Make SOUND.BIN and the music tracks from recordings of the arcade game (see record/).
-usage: convert_sound.py RECDIR OUTDIR [effects]        (effects: leave the music as it is)
+"""Make SOUND.BIN and the engines from recordings of the arcade game (see record/). usage: convert_sound.py RECDIR OUTDIR
 SOUND.BIN is loaded to sound memory as it is: {start u32, length u16, loop u16, pitch u16, level u8, 8 bit u8} per
 sound, then the samples. ENG0.BIN to ENG7.BIN replace sounds 0 and 1 by the engine of each car. Lengths are in samples; loop 0xFFFF = play once; pitch is the sound chip's octave and step."""
 import math, os, struct, subprocess, sys, wave
@@ -93,18 +92,3 @@ assert len(head) == COUNT
 blob = b"".join(head) + data
 print("sounds", len(head), "bytes", len(blob)); assert len(blob) <= 0x76800        # the announcer and the songs play from what is behind it
 open(f"{OUT}/SOUND.BIN", "wb").write(blob)
-
-if len(sys.argv) > 3: sys.exit()
-
-# music: the arcade's eleven songs, in the order of its own list; (code, seconds, fade). Two come round exactly and need no fade.
-SONGS = [("01", 204, 4), ("02", 215, 4), ("03", 200, 4), ("04", 214.3, 4), ("05", 207, 4), ("06", 159.1, .03), ("07", 176, 3),
-         ("08", 200, 4), ("0E", 200, 4), ("12", 176.5, 4), ("0D", 145.4, .03)]
-for i, (code, secs, fade) in enumerate(SONGS):
-    x = read("M" + code); t = times("M" + code)[code.lower()]
-    x = cut(x, t, 0, secs)
-    x *= min(.17 / x.std(), 1.1 / np.percentile(np.abs(x), 99.99))              # all about as loud
-    n = int(fade * HZ); x[-n:] *= np.linspace(1, 0, n)
-    x = np.clip(np.round(x * 32767), -32768, 32767).astype("<i2")
-    x = np.pad(x, (0, -len(x) % 588))
-    print("track", i + 2, code, "%.1f s" % (len(x) / HZ), "peak", np.abs(x).max(), "rms", int(x.std()))
-    np.stack([x, x], 1).tofile(f"{OUT}/TRACK{i + 2:02d}.RAW")

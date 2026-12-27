@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The arcade's music outside a race, as tracks behind the eleven songs. usage: convert_tunes.py RECDIR OUTDIR
 RECDIR: M0F.wav car selection, M0A.wav line-up at the start, M0B.wav map after a race, recorded with record/tunes.sh (each from second 15)"""
-import sys, wave, numpy as np
+import os, sys, wave, numpy as np
 for n, (code, secs, fade) in enumerate([("0F", 197.08, .02), ("0A", 4.2, .1), ("0B", 113.2, 3)]):
-    w = wave.open(f"{sys.argv[1]}/M{code}.wav"); hz = w.getframerate(); assert hz == 44100
-    x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, w.getnchannels()).mean(1) / 32768
+    hz = 44100; wav, middle = f"{sys.argv[1]}/M{code}.wav", f"{sys.argv[1]}/M{code}.middle.f32"
+    if os.path.exists(middle): x = np.fromfile(middle, "<f4").astype(float) * 2          # from the web page: both sides in one, at half level
+    else:
+        with wave.open(wav) as w: assert w.getframerate() == hz; x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, w.getnchannels()).mean(1) / 32768
     x = x[15 * hz:][:int(secs * hz)]; y = x[:2 * hz] if code == "0A" else x
     x = x * min(.17 / y.std(), 1.1 / np.percentile(np.abs(y), 99.99))
     k = int(fade * hz); x[-k:] *= np.linspace(1, 0, k)
