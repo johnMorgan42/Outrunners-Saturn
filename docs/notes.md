@@ -4,7 +4,7 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
-# OUTRUN47
+# OUTRUN47, given out as Outrunners 1.1
 
 New since OUTRUN46:
 
