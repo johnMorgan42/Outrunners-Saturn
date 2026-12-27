@@ -6,6 +6,8 @@ Writes HUD.BIN: {u16 tiles, u16 pictures, u16 cells, u16 ink tiles}, BANKS x {u1
 the cells {bank << 12 | tile}, then the tiles, 32 bytes each. The first 64 tiles are the letters from the space on, in bank 0.
 After them come the ink tiles: the letters of INK in the arcade's other colours. Four sets stand 6 lines lower, as beside STAGE and LAP
 (two tiles for each letter, upper and lower; white, yellow, red, orange), then one set of yellow letters in line with the cells.
+Then the last letter of FINAL STAGE, which shares its cell with the left edge of the clock: two tiles for each tens digit and two without one.
+Last the clock, 3 x 3 tiles for each digit from left to right and down: ten for the tens, then ten for the ones. They need no cells.
 REFDIR/hud_pal.bin is the arcade's palette memory during a race."""
 import struct, sys
 sys.path.insert(0, sys.argv[2])
@@ -42,16 +44,17 @@ add(1, on(18, 6, (part(9323, 0x16D0), 4, 0)))               # 0 READY, 1 GO
 add(2, on(10, 5, (part(9324, 0x16C0), 0, 0)))
 add(3, on(6, 2, (part(9339, 0x1680), 1, 4)))                # 2 STAGE, 3 LAP
 add(3, on(6, 2, (part(9338, 0x1680), 1, 4)))
-for d in range(10): add(4, on(2, 3, (part(4042 + d, 0x640)[:, 3 + (d != 1):], 0, 0)))    # 4-13: the clock
+clock = [part(4042 + d, 0x640)[:, 3:20] for d in range(10)]     # 17 dots wide with the black edge on the left
 bar = [part(i, 0x1600) for i in range(4090, 4121, 2)]
-for a in [np.full((1, 1), -1)] + bar:                       # 14-30: rev counter, empty to full
+for a in [np.full((1, 1), -1)] + bar:                       # 4-20: rev counter, empty to full
     a = on(8, 4, (a, 0, 0)); a[24:, 9:] = -1; add(5, a)
-for d in range(10): add(6, on(1, 2, (part(4123 + d, 0x1620), 0, 0)))     # 31-40: speed
-add(6, on(3, 2, (part(4121, 0x1630), 0, 1)))                # 41 km/h
-add(6, on(7, 2, (part(4068, 0x1610), 0, 0)))                # 42 AUTO
-for i in range(4069, 4089): add(6, on(7, 2, (part(i, 0x1610), 0, 0)))    # 43-62: 1 of 2, 2 of 2, 1 of 3, ...
+for d in range(10): add(6, on(1, 2, (part(4123 + d, 0x1620), 0, 0)))     # 21-30: speed
+add(6, on(3, 2, (part(4121, 0x1630), 0, 1)))                # 31 km/h
+add(6, on(7, 2, (part(4068, 0x1610), 0, 0)))                # 32 AUTO
+for i in range(4069, 4089): add(6, on(7, 2, (part(i, 0x1610), 0, 0)))    # 33-52: 1 of 2, 2 of 2, 1 of 3, ...
 
 for b, a in [(0, np.hstack(letters))] + pics: banks[b] += [int(c) for c in np.unique(a) if c >= 0 and c not in banks[b]]
+banks[4] = [int(c) for c in np.unique(np.hstack(clock)) if c >= 0]
 INK = "0123456789'\"OFPRE-STAGINLM"                         # the same in ink() in main.c
 inks = [(0, 0x90), (0, 0xB0), (0, 0xC0), (3, 0xF0)]       # bank and the arcade's colours; orange has no room in the letters' own bank
 for b, word in inks: banks[b] += [int(c) for c in np.unique(np.hstack([part(ord(g) + 527, word) for g in INK])) if c >= 0 and c not in banks[b]]
@@ -69,6 +72,17 @@ def tile(b, t):
 
 for g in letters: tiles.append(tile(0, g))
 index[tiles[0]] = 0
+ink = []
+for b, word in inks:
+    for g in INK:
+        a = np.full((16, 8), -1); a[6:14] = part(ord(g) + 527, word); ink += [tile(b, a[:8]), tile(b, a[8:])]
+ink += [tile(0, part(ord(g) + 527, 0xB0)) for g in INK]
+for a in clock + [None]:                                    # E in red, with the edge of a tens digit in its last column
+    e = np.full((16, 8), -1); e[6:14] = part(ord("E") + 527, 0xC0)
+    if a is not None: e[:, 7] = np.where(a[:16, 0] >= 0, a[:16, 0], e[:, 7])
+    ink += [tile(0, e[:8]), tile(0, e[8:])]
+for x in (7, 1):                                            # the clock's tens and ones: 18 dots apart as in the arcade, and no cell has both
+    for a in clock: a = on(3, 3, (a, x, 0)); ink += [tile(4, a[i // 3 * 8:][:8, i % 3 * 8:][:, :8]) for i in range(9)]
 for b, a in pics:
     h, w = a.shape[0] // 8, a.shape[1] // 8; table.append((w, h, len(cells), 0))
     for y in range(h):
@@ -76,14 +90,9 @@ for b, a in pics:
             k = tile(b, a[y * 8:y * 8 + 8, x * 8:x * 8 + 8])
             if k not in index: index[k] = len(tiles); tiles.append(k)
             cells.append(b << 12 | index[k])
-ink = []
-for b, word in inks:
-    for g in INK:
-        a = np.full((16, 8), -1); a[6:14] = part(ord(g) + 527, word); ink += [tile(b, a[:8]), tile(b, a[8:])]
-ink += [tile(0, part(ord(g) + 527, 0xB0)) for g in INK]
-print("tiles", len(tiles), "cells", len(cells), "pictures", len(pics)); assert len(tiles) <= 512
+print("tiles", len(tiles), "ink", len(ink), "cells", len(cells), "pictures", len(pics)); assert len(tiles) <= 512
 be = lambda x: np.asarray(x).astype(">u2").tobytes()
 data = struct.pack(">4H", len(tiles), len(table), len(cells), len(ink)) + b"".join(be([n] + b + [0] * (15 - len(b))) for n, b in zip(FREE, banks))
 data += b"".join(struct.pack(">4H", *t) for t in table) + be(cells); data += bytes(-len(data) % 4)
-print("kept in memory", len(data))
+print("kept in memory", len(data)); assert len(data) <= 0xBC0      # map_under in main.c lies behind it
 open(f"{OUT}/HUD.BIN", "wb").write((data + b"".join(tiles + ink)).ljust(2048, b"\0"))

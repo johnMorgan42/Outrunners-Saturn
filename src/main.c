@@ -86,7 +86,9 @@ static FAR u32 tex_at[512];                 /* where each texture sits in VDP1 m
 #define HUD_MAP   0x60000
 #define HUD_CHR   0x64000
 #define LINETAB   0x68000
-#define INK_CHR   0x70000                           /* coloured letters: 234 tiles */
+#define INK_CHR   0x70000                           /* coloured letters: 234 tiles, then E_CHR and CLOCK_CHR */
+#define E_CHR     (INK_CHR + 234 * 32)              /* the E of FINAL STAGE with the clock's left edge: 2 tiles for each tens digit, 2 without */
+#define CLOCK_CHR (E_CHR + 22 * 32)                 /* the clock: 9 tiles for each digit, tens then ones */
 
 /* The compiler calls these two by name. */
 SMALL void *memcpy(void *to, const void *from, u32 n) { u8 *a = to; const u8 *b = from; while (n--) *a++ = *b++; return to; }
@@ -152,7 +154,7 @@ SMALL static void video_init(void)
 #define hud_mem ((u32 *)0x06092000)                 /* HUD.BIN without its tiles, up to 4 KB, between the stage and the colours */
 #define hud_head ((const u16 *)hud_mem)             /* tiles, pictures, cells */
 #define HUD_BANKS 7
-enum { H_READY, H_GO, H_STAGE, H_LAP, H_CLOCK, H_REVS = 14, H_SPEED = 31, H_KMH = 41, H_AUTO, H_GEARS };   /* pictures in it */
+enum { H_READY, H_GO, H_STAGE, H_LAP, H_REVS, H_SPEED = 21, H_KMH = 31, H_AUTO, H_GEARS };   /* pictures in it */
 
 SMALL static void hud_colours(void)                       /* a stage's colours have overwritten them */
 {
@@ -2087,11 +2089,14 @@ SMALL static void hud_gauge(int row)
 }
 
 
+static int clock_tens;                                  /* the digit now on the screen, 10: none */
 SMALL static void hud_clock(int y, int t)               /* 100: dark for a moment */
 {
     int i;
-    if (t == 100) for (i = 0; i < 12; i++) *HUD_AT(18 + (i & 3), y + (i >> 2)) = HUD_BLANK;
-    else { hud_pic(HUD_AT(18, y), 64, H_CLOCK + t / 10); hud_pic(HUD_AT(20, y), 64, H_CLOCK + t % 10); }
+    clock_tens = t / 10;
+    for (i = 0; i < 18; i++)
+        *HUD_AT(17 + i % 6, y + i / 6) = t == 100 ? HUD_BLANK : (u32)(hud_head + 4)[16 * 4] << 16 |
+            (CLOCK_CHR / 32 + 9 * (i % 6 < 3 ? t / 10 : 10 + t % 10) + i / 6 * 3 + i % 3);
 }
 
 SMALL static void hud_forks(int y)
@@ -2121,11 +2126,12 @@ SMALL static void number_show(int x, int y, int n)
 
 COLD static void hud_stage(int y, int at)
 {
-    char b[12] = "00 OF 31   ";
-    char n[12] = " 0         ";
-    int depth = course[at].depth;
+    char b[11] = "00 OF 31  ";                      /* ten letters: the clock's edge is in the next cell */
+    char n[11] = " 0        ";
+    int depth = course[at].depth, i;
     b[0] += course[at].at / 10; b[1] += course[at].at % 10; n[1] += depth;
-    ink(7, y, TOUR || (depth && depth < 5) ? INK_ORANGE : depth ? INK_RED : INK_YELLOW, TOUR ? b : !depth ? "PRE-STAGE  " : depth < 5 ? n : "FINAL STAGE");
+    ink(7, y, TOUR || (depth && depth < 5) ? INK_ORANGE : depth ? INK_RED : INK_YELLOW, TOUR ? b : !depth ? "PRE-STAGE " : depth < 5 ? n : "FINAL STAG");
+    if (!TOUR && depth >= 5) for (i = 0; i < 2; i++) *HUD_AT(17, y + i) = (u32)(hud_head + 4)[0] << 16 | (E_CHR / 32 + 2 * clock_tens + i);
 }
 
 /* Laid out like the whole screen in the arcade. t: the clock, or -1 if it is as before */
@@ -2136,10 +2142,10 @@ SMALL static void hud_half(int t)
     int y = who ? 14 : 0, at = link.state ? link.next : stage, i;
     const char *say = finished && !party_step() ? winner == who + 1 ? "   YOU WIN !" : "   YOU LOSE" : finished ? 0 :
         time_up ? "  GAME  OVER" : extended ? " EXTEND TIME " : go_wait > 30 ? number : go_wait ? ready : go_shown ? go : 0;
+    if (t >= 0) hud_clock(y + 1, t);                /* before the stage: its E goes over the clock's edge */
     hud_pic(HUD_AT(1, y + 1), 64, H_STAGE); hud_stage(y + 1, at);
     hud_print(24, y + 1, blank + 23); hud_print(24, y + 1, course[at].name);
     hud_print(28, y + 2, autodrive ? "AUTO DRIVE" : "          ");
-    if (t >= 0) hud_clock(y + 1, t);
     hud_gauge(y + 8);
     hud_print(2, y + 4, blank + 1);
     if (!LAST && !link.state && (car_pos >> 15) > road_end - 200) hud_forks(y + 4);
@@ -2183,8 +2189,8 @@ SMALL static void hud_update(void)
     {   /* laid out as in the arcade: stage, clock, time; gauge */
         int at = link.state ? link.next : stage;
         hud_pic(HUD_AT(1, 1), 64, H_STAGE); hud_pic(HUD_AT(25, 1), 64, H_LAP);
-        hud_stage(1, at);
         if (t >= 0) hud_clock(1, t);
+        hud_stage(1, at);
         hud_gauge(23);
         hud_print(2, 4, "                  "); hud_print(2, 4, course[at].name);
     }
