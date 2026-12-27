@@ -14,7 +14,7 @@ New since OUTRUN45:
   before free. The emulators we use do not show this. Changed in video_init, loading_open and menu in src/main.c.
 - Nothing else is different from OUTRUN45.
 
-Tested in Mednafen: title, best times, car selection, options, loading screen, and driving in one player through the opening stage into San Francisco. Not tested: the stripes themselves,
+Tested in Mednafen: title, best times, car selection, options, loading screen, and driving through the opening stage into the first stage, in one player and in split screen. Not tested: the stripes themselves,
 which no emulator here shows, the course map, link play, MiSTer, and at the time of writing a real Saturn.
 
 # OUTRUN45
