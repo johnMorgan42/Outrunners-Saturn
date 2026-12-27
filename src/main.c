@@ -40,7 +40,7 @@ extern const s16 sin_data[];
 typedef struct {
     u32 nseg, nobj, nspawn, nload, end, char_bytes;     /* end: checkpoint banner */
     u32 road, segset, objs, objidx, models, mips, texinfo, loads, maps, chars, cram,    /* offsets */
-        boxes, vtypes, spawns, marks, fades, swaps, effects, moving, movers, cycles, sprays, sky;
+        boxes, vtypes, spawns, marks, fades, swaps, effects, moving, movers, cycles, sprays, sky, tour;
 } StageHead;
 #define STAGE_MEM 0x06018000
 #define TEX_MEM   0x00200000
@@ -339,7 +339,6 @@ static const struct { s8 left, right, depth, after; const char *name; s16 extra;
     { 0, 0, 5, 30, "SPAIN", 1200, 30 },
     { 0, 0, 5, 0, "KENYA", 1200, 31 },
 };
-static int no_signs;
 static u8 tour;                                     /* all 31 courses in one drive */
 #define TOUR (tour > demo_on)
 #define ENDS(n) (TOUR ? (n) == 30 : !course[n].left)
@@ -725,7 +724,7 @@ static void traffic_step(int seg)
 }
 
 /* ------------------------------------------------------------ crashes */
-#define HERE(o) (!((o)->flags & 0x30) || (link.state && !((o)->flags & 0x20) == !link.right))    /* some stand on one side of the fork only */
+#define HERE(o) (!((o)->flags & 0x30) || (((o)->flags & 0x30) == 0x30 ? TOUR : link.state && !((o)->flags & 0x20) == !link.right))    /* some stand on one side of the fork only, some only in Saturn Mode */
 static void crash_start(int force, s32 slow, s32 side, int mirror)
 {
     crash.row = &crash_rows[force > 31 ? 31 : force];
@@ -1942,7 +1941,7 @@ static void draw_frame(View *v)
         int s = first + k, j;
         if (pt[k].f == 0 || pt[k].f > 0x1200 >> two) continue;
         if (link.state >= L_STAGE || two || s < (int)head->nseg)     /* the old stage's list ends there, while its pictures wait */
-            for (j = obj_index[s + 1] - 1; j >= obj_index[s]; j--) if (HERE(        /* of two in one place the first is in front: the lights on a tree */&obj_data[j]) && !((s == no_signs || s == no_signs + 50) && (obj_data[j].off == 376 || obj_data[j].off == -376))) draw_object(&obj_data[j], k);
+            for (j = obj_index[s + 1] - 1; j >= obj_index[s]; j--) if (HERE(        /* of two in one place the first is in front: the lights on a tree */&obj_data[j])) draw_object(&obj_data[j], k);
         for (j = 0; j < nmovers; j++) if (mv[j].t >= 0 && mv[j].pos >> 7 == s) draw_mover(j, k);
         for (j = 0; j < MAXVEH; j++) if (veh[j].on && veh[j].seg == s) draw_vehicle(&veh[j], k);
         if (!finished || seg < road_end + 330) for (j = 0; j < RIVALS; j++) if (cars_shown && rival[j].pos >> 15 == s) draw_rival(j, k);
@@ -2363,10 +2362,23 @@ static void set_fade(int level)                     /* 0 = normal, 255 = black *
 /* Split screen: PAIRnn.BIN holds all pictures of a stage, small enough to stay in VDP1 memory together. */
 #define PAIR_INFO 0x060CC000                        /* its picture list, out of the way of the next one */
 static u32 pair_at;
+
+/* Saturn Mode: the billboards before the end of a stage show the course that comes next there (AFTER in convert.py). For that some
+   numbers of the file change: a list of where and what, up to a zero. */
+SMALL static const u32 *next_boards(u32 file, const u32 *p)
+{
+    for (; *p; p += 2) R32(file + p[0]) = p[1];
+    return p + 1;
+}
+
 SMALL static void pair_info(void)
 {
     const u32 *p = (const u32 *)TEX_MEM;            /* count, where the pictures start, their bytes */
     int i;
+    if (TOUR) {                                     /* behind the list the picture, with its place and bytes */
+        const u32 *q = next_boards(TEX_MEM, (const u32 *)((const u8 *)p + p[1] + p[2] + PLACES));
+        copy32(TEX_MEM + q[0], q + 2, q[1]);
+    }
     copy32(PAIR_INFO, p + 3, p[0] * sizeof(Tex));
     for (i = 0; i < 512; i++) tex_at[i] = 0;
     pair_at = 0;
@@ -2402,6 +2414,7 @@ SMALL static void stage_lists(void)
     marks = SECT(marks); swap_count = *(const u16 *)SECT(swaps); swaps = (const Swap *)((const u16 *)SECT(swaps) + 2);
     swap_page = (const u32 (*)[512])(((u32)(swaps + swap_count) + 3) & ~3); fades = SECT(fades); box_data = SECT(boxes); vtypes = (const VType *)((const u16 *)SECT(vtypes) + 1); vviews = (const VView *)((const u8 *)SECT(vtypes) + *(const u16 *)SECT(vtypes)); spawns = SECT(spawns);
     if (two) tex_info = (const Tex *)PAIR_INFO;
+    else if (TOUR) next_boards(STAGE_MEM, SECT(tour));
 }
 
 static void stage_road(void)
@@ -2409,7 +2422,6 @@ static void stage_road(void)
     int i;
     road_data = SECT(road); segset = SECT(segset); obj_index = SECT(objidx);
     road_end = head->end; road_len = head->nseg; link.state = link.join = 0;
-    no_signs = TOUR && FORKS ? road_end - 120 : -99;                        /* pictures of where the fork leads to */
     if (TOUR && !FORKS && !LAST) for (i = GATE; i < road_len; i++) ((u16 *)obj_index)[i + 1] = obj_index[GATE];     /* no crowd and no party where the road goes on */
 }
 
