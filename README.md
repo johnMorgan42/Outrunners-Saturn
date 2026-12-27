@@ -56,7 +56,7 @@ Keep left or right at a fork to choose the road.
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45, the version this builds, has
   not been tested thoroughly yet, and not on a real Saturn.
 - Link play has only been tried with two emulators joined together, on an earlier disc. There the other player sees the yellow car in place of Virtua Formula.
-- The web page has built the whole disc in Chromium on Linux. That took about 5 minutes with four processor cores. Firefox, Safari and Edge have not been tried.
+- The web page has built the whole disc in Chromium on Linux. That took 5 to 7 minutes with four processor cores. Firefox, Safari and Edge have not been tried.
 - Its disc was compared with the original OUTRUN45. The program, courses and cars are the same to the byte. The sound is recorded afresh on a slightly different copy
   of the arcade's sound board: the songs have the same length to a tenth of a second and the same loudness to about half a decibel, but are not identical. A few colours of the world map
   are numbered in another order. The disc started in Yabause and ran through the title and the demo race.
