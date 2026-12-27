@@ -4,8 +4,8 @@ A fan-made port of Sega's 1993 arcade game OutRunners to the Sega Saturn, which 
 
 <img src="box-art/usa-front.png" width="300" alt="Fan-made box art, USA"> <img src="box-art/jpn-front.png" width="360" alt="Fan-made box art, Japan">
 
-**There are no game files here.** This repository holds the port's own program and a builder. The builder takes your own copies of three games and
-makes the disc image from them.
+**There are no game files here.** This repository holds the port's own program and a builder, which makes the disc from your own copies of
+three games.
 
 ## What is in it
 
@@ -15,9 +15,17 @@ makes the disc image from them.
 - The arcade's songs, the Mega Radio Station with its presenter, and songs from the Mega Drive version
 - The arcade's title, car selection, world map, endings, name entry and demo races
 
+## Get the disc
+
+**[Open the disc builder](https://johnmorgan42.github.io/Outrunners-Saturn/)**, choose your three game files, and download the disc a few minutes later. Everything happens
+inside your browser. Your files are not uploaded anywhere.
+
+It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `OUTRUN45.cue` and `OUTRUN45.bin`. Keep the two together and open the `.cue`
+in an emulator, or copy the folder to a MiSTer.
+
 ## What you need
 
-**1. The three games.** Any file names will do: the builder looks at what is in the files.
+Your own copies of three games. File names do not matter: the builder looks at what is in the files, and they may be in zips.
 
 | Game | What it is used for | Which one |
 |---|---|---|
@@ -26,35 +34,6 @@ makes the disc image from them.
 | Virtua Racing Deluxe, 32X | the Virtua Formula car | SHA-1 `18dfdeb50780c2623e60a6587d7ed701a1cf81f1` |
 
 Please do not ask for them here.
-
-**2. Linux.** It was made on Ubuntu 24.04. On Windows, Ubuntu 24.04 in [WSL](https://learn.microsoft.com/windows/wsl/install) should do as well, but
-nobody has tried that yet. Install what the builder uses:
-
-```sh
-sudo apt update
-sudo apt install python3 python3-numpy python3-pil gcc make git gcc-sh-elf xorriso ffmpeg mame
-```
-
-**3. About 10 GB of free space, an internet connection and some patience.** The arcade's sounds are recorded from the game by playing it in MAME.
-On a computer with four processor cores that takes about half an hour, and everything after it 10 to 15 minutes.
-
-## Building the disc
-
-```sh
-git clone https://github.com/johnMorgan42/Outrunners-Saturn
-cd Outrunners-Saturn
-python3 build.py /path/to/orunners.zip "/path/to/OutRunners.bin" "/path/to/Virtua Racing Deluxe.bin"
-```
-
-The disc is then in `disc/`: `OUTRUN45.cue` and `OUTRUN45.bin`. Keep the two together and open the `.cue`.
-
-If the build is interrupted, run the same command again. It goes on where it stopped. Once you are happy with the disc you can delete `work/`.
-
-| Option | |
-|---|---|
-| `--jobs N` | how many things to do at once (as many as the computer has processors, unless you say so) |
-| `--work DIR` | where to put what is made on the way (`work`) |
-| `--out DIR` | where to put the disc (`disc`) |
 
 ## Playing
 
@@ -77,8 +56,24 @@ Keep left or right at a fork to choose the road.
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45, the version this builds, has
   not been tested thoroughly yet, and not on a real Saturn.
 - Link play has only been tried with two emulators joined together, on an earlier disc. There the other player sees the yellow car in place of Virtua Formula.
-- The builder was checked by making the whole disc from the three games and comparing it with the original OUTRUN45. The program and 225 other files of
-  241 are the same to the byte. The rest are 13 sound files, recorded again and so never quite identical, and the world map, whose colours are numbered in another order.
+- The web page has built the whole disc in Chromium on Linux. That took about 5 minutes with four processor cores. Firefox, Safari and Edge have not been tried.
+- Its disc was compared with the original OUTRUN45. The program, courses and cars are the same to the byte. The sound is recorded afresh on a slightly different copy
+  of the arcade's sound board: the songs have the same length to a tenth of a second and the same loudness to about half a decibel, but are not identical. A few colours of the world map
+  are numbered in another order. The disc started in Yabause and ran through the title and the demo race.
+
+## Building it on Linux instead
+
+`build.py` makes the disc from the command line, and compiles the Saturn program from `src/` as well, so this is the way to try changes. It was made on Ubuntu 24.04. It plays the
+arcade game in MAME to record its sound, which takes about half an hour with four processor cores, and 10 to 15 minutes more for the rest. It needs about 10 GB of free space.
+
+```sh
+sudo apt install python3 python3-numpy python3-pil gcc make git gcc-sh-elf xorriso ffmpeg mame
+git clone https://github.com/johnMorgan42/Outrunners-Saturn
+cd Outrunners-Saturn
+python3 build.py /path/to/orunners.zip "/path/to/OutRunners.bin" "/path/to/Virtua Racing Deluxe.bin"
+```
+
+The disc is then in `disc/`. If the build is interrupted, the same command goes on where it stopped. `python3 build.py --help` lists the options.
 
 ## How it works
 
@@ -90,6 +85,7 @@ Keep left or right at a fork to choose the road.
 | `tools/` | reads the arcade's ROMs, and rebuilds what the converters need to know of the running game |
 | `data/` | measurements: where in the ROMs colours and backgrounds are found, and where and when things were on the screen |
 | `docs/` | working notes, with many addresses in the arcade's program |
+| `index.html`, `web/` | the disc builder as a web page: the same converters running in the browser, and the arcade's sound board on its own in place of MAME |
 | `box-art/` | fan-made covers, a spine card and their pictures |
 
 `data/arcade.npz` lists places and lengths in the arcade's ROMs, not what is there. The builder follows that list to put the colours and backgrounds together

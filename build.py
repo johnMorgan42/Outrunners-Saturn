@@ -105,7 +105,7 @@ def steps(g, w):
     # sound
     s["effects"] = [], py("convert_sound", rec, gen)
     s["voices"] = [], [py("convert_voices", rec, gen), py("convert_voices", rec, gen, "cars")]
-    s["songs"] = ["effects"], py("convert_songs", gen)
+    s["songs"] = [], [py("convert_music", rec, gen), py("convert_songs", gen)]
     s["radio"] = [], [py("convert_radio", rec, gen), py("convert_radio", rec, gen, "times")]
     s["mega songs"] = [], py("convert_mega", f"{rec}/mega", gen)
     s["menu tunes"] = [], py("convert_tunes", rec, gen)

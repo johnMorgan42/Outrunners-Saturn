@@ -7,7 +7,7 @@ The game plays sound 0 at (note / 142.75 Hz) and sound 1 at (note / 227.25 Hz) o
 312 Hz. The two loops here are cut so that both agree at every point of the rev counter and 312 Hz comes out as the full 386."""
 import struct, sys, wave, math
 import numpy as np
-HZ, RATE, TOP, ROOM, LEVEL = 44100, 22050, 386.2, 50152, 34       # level: about as loud as the yellow car
+HZ, RATE, TOP, LEVEL = 44100, 22050, 386.2, 34       # level: about as loud as the yellow car
 FULL = 312.25
 
 
@@ -38,6 +38,7 @@ heads, data = [], b""
 for y in (loop(LOW, 142.75 * TOP / FULL), loop(HIGH, 227.25 * TOP / FULL)):
     y = y / np.abs(y).max(); heads.append(struct.pack(">IHHHBB", 38 * 12 + len(data), len(y), 0, 15 << 11, LEVEL, 0)); data += np.round(y * 32000).astype(">i2").tobytes()
 old = open(f"{sys.argv[1]}/ENG0.BIN", "rb").read(); print("heads of the yellow car", [struct.unpack(">IHHHBB", old[i:i + 12]) for i in (0, 12)], "these", [struct.unpack(">IHHHBB", h) for h in heads])
+ROOM = len(old)                                             # not a byte more: the tyres' sound follows it in the sound memory
 assert len(data) <= ROOM - 24; open(f"{sys.argv[1]}/ENG8.BIN", "wb").write((b"".join(heads) + data).ljust(ROOM, b"\0"))
 
 if len(sys.argv) > 2:                                       # as sound_step() plays them, from idling to full revs and back

@@ -59,26 +59,30 @@ def pauses(n, size, seed):
     return np.array((out[:15] + [0] * 16)[:16], ">u2")
 
 def spectra(x, hop=441):                            # one line per 10 ms
-    edge = np.unique(np.geomspace(3, 900, 41).astype(int)); fr = np.lib.stride_tricks.sliding_window_view(x, 2048)[::hop]; win = np.hanning(2048)
-    e = np.concatenate([np.add.reduceat(np.abs(np.fft.rfft(fr[i:i + 2000] * win)), edge, 1)[:, :-1] for i in range(0, len(fr), 2000)])
+    edge = np.unique(np.geomspace(3, 900, 41).astype(int)); n = (len(x) - 2048) // hop + 1; win = np.hanning(2048); at = np.arange(2048)
+    e = np.concatenate([np.add.reduceat(np.abs(np.fft.rfft(x[np.arange(i, min(i + 2000, n))[:, None] * hop + at] * win)), edge, 1)[:, :-1] for i in range(0, n, 2000)])
     e = np.diff(np.log1p(e * 60), axis=0); return e - e.mean(0)
 
-def round_of(x):
-    """Length of a round in samples, from where on it is one in seconds, how alike two rounds are."""
+# How long a round of each song is and from where on it is one, in seconds, as round_of found them in the first recordings. A song that comes round
+# after 35 seconds does so after 70 as well: knowing this, every recording gives the same length.
+ROUNDS = {"E1": (63.230, 1), "E2": (34.365, 3), "E3": (35.563, 8), "E4": (59.069, 2), "E5": (110.142, 0), "E6": (62.219, 0), "E7": (93.864, 0), "E8": (234.806, 0), "E9": (51.113, 0),
+          "EA": (109.050, 0), "EC": (227.736, 0), "ED": (173.881, 4), "EF": (94.246, 0), "F0": (116.609, 3), "F1": (115.871, 12), "F2": (63.161, 0), "F3": (31.556, 15), "F4": (29.161, 27)}
+
+def round_of(x, about):
+    """Length of a round in samples, to the sample, and how alike two rounds are. ABOUT: the length in seconds"""
     e = spectra(x); n = len(e); f = np.fft.rfft(e, 2 * n, axis=0); ac = np.fft.irfft((f * f.conj()).sum(1), 2 * n)[:n]
     c = np.concatenate([[0], np.cumsum((e ** 2).sum(1))]); k = np.arange(n); r = ac / np.sqrt(np.maximum(c[n - k] * (c[n] - c[k]), 1))
-    r[:1500] = 0; r[n - 6000:] = 0; best = int(r.argmax())
+    near = round(about * 98), round(about * 102); best = near[0] + int(r[slice(*near)].argmax())
     i = int(120 * HZ); w = 2 * HZ; a = x[i:i + w]; lo = best * 441 - 1500; b = x[i + lo:i + lo + w + 3000]     # to the sample
     m = 1 << 18; q = np.fft.irfft(np.fft.rfft(b, m) * np.fft.rfft(a, m).conj(), m)[:3001]; L = lo + int(q.argmax())
     same = [float((e[j:j + 200] * e[j + best:j + best + 200]).sum() / np.sqrt((e[j:j + 200] ** 2).sum() * (e[j + best:j + best + 200] ** 2).sum() + 1)) for j in range(0, n - best - 200, 100)]
-    ok = float(np.median(same)); begin = next((j for j in range(len(same)) if min(same[j:j + 3]) > .6 * ok), 0)
-    return L, begin, ok
+    return L, float(np.median(same))
 
 def song(arg):
     i, name = arg; x = start("M" + name, read("M" + name))
     if name == "EE": out = x; note = "jingle"
     else:
-        L, begin, ok = round_of(x); at = begin * HZ if begin > 2 else 0
+        secs, begin = ROUNDS[name]; L, ok = round_of(x, secs); at = begin * HZ if begin > 2 else 0
         n = at + L * max(1, -(-(130 * HZ - at) // L)); n = min(n, len(x)); out = x[:n].copy()
         note = "%d remarks, " % talk(out, i) + "round %.3f s from %d s on, alike %.2f" % (L / HZ, begin, ok)
     out *= min(.17 / out.std(), 1.1 / np.percentile(np.abs(out), 99.99)); k = int(.03 * HZ); out[-k:] *= np.linspace(1, 0, k)

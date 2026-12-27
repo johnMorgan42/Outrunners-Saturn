@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pictures for split screen, where everything is drawn at half scale and both players may be anywhere on the road.
 
-usage: convert_two.py orunners.zip TOOLSDIR GENDIR [STAGE ...]        (after convert_car.py and convert.py)
+usage: convert_two.py orunners.zip TOOLSDIR GENDIR [cars | STAGE ...]        (after convert_car.py and convert.py)
 Writes GENDIR/DUO0.BIN to DUO7.BIN: a car file without rivals, all pictures at half size with 15 colours.
 Writes GENDIR/PAIRnn.BIN: {u32 count, u32 where the pictures start, u32 their bytes}, the picture list of the stage
 (as in STAGEnn.BIN), then all its pictures, small enough to stay in VDP1 memory for the whole stage.
@@ -10,7 +10,7 @@ import struct, sys
 import numpy as np
 from PIL import Image
 
-GEN, STAGES = sys.argv[3], [int(a) for a in sys.argv[4:]] or range(31)
+GEN, STAGES = sys.argv[3], [int(a) for a in sys.argv[4:] if a != "cars"] or range(31)
 sys.argv[3] = GEN
 import convert_car as C
 import convert_party as P
@@ -199,8 +199,9 @@ def stage(n, room):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4:
+    if sys.argv[4:] in ([], ["cars"]):
         sizes = [car(k) for k in range(8)]; print("cars", sizes)
         print("room for scenery", VRAM - 2 * max(s for s, _ in sizes))
+    if sys.argv[4:] == ["cars"]: sys.exit()
     room = VRAM - 2 * max(struct.unpack(">I", open(f"{GEN}/DUO{k}.BIN", "rb").read(4))[0] for k in range(8)) - SIGNS
     for n in STAGES: stage(n, room)

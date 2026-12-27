@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Pack the arcade's eleven songs so that the game can read them ahead and play them from sound memory while it loads.
-usage: convert_songs.py OUTDIR        (after convert_sound.py: TRACK02.RAW to TRACK12.RAW become SONG00.PCM to SONG10.PCM)
+usage: convert_songs.py OUTDIR [NUMBER...]        (after convert_music.py: TRACK02.RAW to TRACK12.RAW become SONG00.PCM to SONG10.PCM)
 44.1 kHz, one channel. A sector holds 31 blocks of 64 samples: first a shift for each block (64 bytes with padding),
 then the samples as signed bytes, to be shifted up by it."""
 import sys
 import numpy as np
 OUT = sys.argv[1]
-for n in range(11):
+for n in map(int, sys.argv[2:] or range(11)):
     x = np.fromfile(f"{OUT}/TRACK{n + 2:02d}.RAW", "<i2")[::2].astype(np.int32)
     b = np.pad(x, (0, -len(x) % (31 * 64))).reshape(-1, 31, 64)
     peak = np.abs(b).max(2); shift = np.zeros_like(peak)

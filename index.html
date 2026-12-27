@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OutRunners for the Sega Saturn: disc builder</title>
+<meta name="description" content="Make the OutRunners disc for the Sega Saturn from your own copies of the games, in your browser.">
+<link rel="icon" href="web/img/icon.png">
+<link rel="stylesheet" href="web/style.css">
+</head>
+<body>
+<header>
+  <img class="logo" src="web/img/logo.png" alt="OutRunners" width="1000" height="300">
+  <p class="for">for the Sega Saturn</p>
+</header>
+<main>
+  <section class="card">
+    <h1>Build your disc</h1>
+    <p>This page makes the disc for the fan port from <strong>your own copies of three games</strong>. It all happens inside your browser: your files are never uploaded, and there are no game files on this site.</p>
+    <div id="drop">
+      <ul id="games">
+        <li data-game="arcade"><span class="mark" aria-hidden="true"></span><span><strong>OutRunners, arcade</strong><small>MAME's <code>orunners.zip</code></small></span></li>
+        <li data-game="mega"><span class="mark" aria-hidden="true"></span><span><strong>OutRunners, Mega Drive or Genesis</strong><small>a <code>.bin</code> or <code>.md</code> file, or a zip with it</small></span></li>
+        <li data-game="racing"><span class="mark" aria-hidden="true"></span><span><strong>Virtua Racing Deluxe, 32X</strong><small>a <code>.bin</code> or <code>.32x</code> file, or a zip with it</small></span></li>
+      </ul>
+      <label class="button second" for="files">Choose files</label>
+      <input id="files" type="file" multiple>
+      <p class="hint">or drop them here, all at once or one by one. File names don't matter.</p>
+    </div>
+    <p id="note" role="status"></p>
+    <button id="build" disabled>Build the disc</button>
+    <div id="working" hidden>
+      <progress id="bar" max="1" value="0" aria-label="How far it is"></progress>
+      <p id="doing" role="status"></p>
+      <p class="hint">Keep this page open. It works your computer hard for a few minutes.</p>
+    </div>
+    <div id="ready" hidden>
+      <h2>Your disc is ready</h2>
+      <p><a id="zip" class="button">Download the disc (zip)</a></p>
+      <p>Unpack it and open <code>OUTRUN45.cue</code> in your emulator, or copy the folder to your MiSTer. The <code>.cue</code> and <code>.bin</code> have to stay together.</p>
+      <p class="hint">Or without a zip: <a id="bin">OUTRUN45.bin</a> and <a id="cue">OUTRUN45.cue</a>.</p>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Good to know</h2>
+    <dl>
+      <dt>What you need</dt><dd>A computer with an up-to-date browser, about 8 GB of memory and 2 GB of free disk space. A phone is unlikely to manage it.</dd>
+      <dt>Why three games?</dt><dd>Nearly everything comes from the arcade game. The Mega Drive game has nine more songs and a jingle, and Virtua Racing Deluxe has the ninth car, Virtua Formula.</dd>
+      <dt>A file isn't recognised</dt><dd>It has to be the exact version. The checksums are in the <a href="https://github.com/johnMorgan42/Outrunners-Saturn#what-you-need">README</a>.</dd>
+      <dt>Where can I get the games?</dt><dd>Please don't ask here. Use copies of games that you own.</dd>
+    </dl>
+  </section>
+</main>
+<footer>
+  <p><a href="https://github.com/johnMorgan42/Outrunners-Saturn">Source code and more on GitHub</a></p>
+  <p>An unofficial fan project, not made, endorsed or licensed by Sega. OutRunners, Virtua Racing, Sega Saturn and Mega Drive are trademarks of Sega. <a href="web/LICENSES.md">Software this page uses</a></p>
+</footer>
+<script type="module" src="web/app.js"></script>
+</body>
+</html>
