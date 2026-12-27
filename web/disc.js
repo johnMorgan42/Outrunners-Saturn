@@ -45,7 +45,7 @@ function start(ip, files, end) {                            // sectors 0 to 36
   return s;
 }
 
-function zip(entries) {                                     // nothing is packed, it would hardly get smaller
+function zip(entries) {                                     // nothing is packed, it would hardly get smaller. No folder inside: Windows makes one when it unpacks, and a Saroo only looks in the first
   const parts = [], index = []; let at = 0;
   for (const { name, blob, sum } of entries) {
     const n = text(name), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46)), day = (2026 - 1980) << 9 | 12 << 5 | 24;
@@ -81,6 +81,6 @@ onmessage = ({ data: made }) => {
     if (n) add(part.subarray(0, n * SECTOR));
     for (const t of tracks) { add(new Uint8Array(GAP * SECTOR)); add(t); }
     const bin = new Blob(parts, { type: "application/octet-stream" }), cueBytes = text(cue), cueBlob = new Blob([cueBytes]);
-    postMessage({ bin, cue: cueBlob, zip: zip([{ name: `${NAME}/${NAME}.bin`, blob: bin, sum: ~sum >>> 0 }, { name: `${NAME}/${NAME}.cue`, blob: cueBlob, sum: ~crc(0xFFFFFFFF, cueBytes) >>> 0 }]) });
+    postMessage({ bin, cue: cueBlob, zip: zip([{ name: `${NAME}.bin`, blob: bin, sum: ~sum >>> 0 }, { name: `${NAME}.cue`, blob: cueBlob, sum: ~crc(0xFFFFFFFF, cueBytes) >>> 0 }]) });
   } catch (e) { postMessage({ error: String(e && e.message || e) }); }
 };

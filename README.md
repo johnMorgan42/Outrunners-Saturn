@@ -20,8 +20,10 @@ three games.
 **[Open the disc builder](https://johnmorgan42.github.io/Outrunners-Saturn/)**, choose your three game files, and download the disc a few minutes later. Everything happens
 inside your browser. Your files are not uploaded anywhere.
 
-It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `Outrunners 1.1.cue` and `Outrunners 1.1.bin`. Keep the two together and open the `.cue`
-in an emulator, or copy the folder to a MiSTer.
+It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `Outrunners 1.1.cue` and `Outrunners 1.1.bin`. Unpack them into a folder of their own and
+open the `.cue` in an emulator, or copy the folder to a MiSTer.
+
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.1/Outrunners 1.1.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 
