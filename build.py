@@ -7,13 +7,13 @@ orunners.zip                 the arcade game, MAME's set "orunners"
 OutRunners.bin               the Mega Drive / Genesis version (extra songs and a jingle)
 Virtua Racing Deluxe.bin     the 32X game (the Virtua Formula car)
 
-The files are told apart by what is in them, so their order and names do not matter. The disc is written to OUT/OUTRUN46.bin and .cue. What was
+The files are told apart by what is in them, so their order and names do not matter. The disc is written to OUT/OUTRUN47.bin and .cue. What was
 made on the way stays in WORK: if the build is stopped, the same command goes on where it was. See README.md for the programs it needs."""
 import argparse, glob, hashlib, os, shutil, subprocess, sys, time, urllib.request, zipfile, zlib
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 HERE = os.path.dirname(os.path.abspath(__file__)); C, T = f"{HERE}/convert", f"{HERE}/tools"
-NAME, PRODUCT = "OUTRUN46", "T-00001G"
+NAME, PRODUCT = "OUTRUN47", "T-00001G"
 sys.path[:0] = [f"{HERE}/record"]
 
 ARCADE = {0x0205D2ED: "epr-15550.ic31", 0x84F5AD92: "epr-15620.ic37", 0xD98B765A: "epr-15621.ic40", 0x93958820: "mpr-15538.ic36", 0x219760FA: "mpr-15539.ic39",

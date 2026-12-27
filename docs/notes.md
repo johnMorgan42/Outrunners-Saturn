@@ -4,6 +4,19 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# OUTRUN47
+
+New since OUTRUN46:
+
+- **The clock's black edge**: the arcade's digits are 17 dots wide and stand 18 apart. Ours were cut to 16 to fit two cells of the text layer, which took the black edge off the left side
+  of all but the 1. They now have three cells each, at the arcade's places (143 and 161 across, 8 down). Their 180 tiles lie behind the coloured letters in video memory (CLOCK_CHR) and are
+  numbered in order, so HUD.BIN needs no cells for them: the part of it that stays in memory must not pass 0xBC0 bytes (map_under is behind it).
+- The last E of FINAL STAGE shares its cell with the edge of the clock's first digit. It has tiles of its own for each tens digit (E_CHR).
+- Nothing else is different from OUTRUN46. The STAGE and LAP signs, the lap time's digits, the speedometer and AUTO were compared with the arcade in MAME and already matched.
+
+Tested in Mednafen: the clock in one player and split screen, over a checkpoint, flashing below 10 and at 00. All ten digits match the arcade's to the dot. FINAL STAGE was looked at in a test program
+that shows it in the opening stage. Not tested: a real Saturn, link play, the clock of the name entry, a disc built on the web page.
+
 # OUTRUN46
 
 New since OUTRUN45:
