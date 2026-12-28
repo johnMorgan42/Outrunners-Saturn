@@ -16,6 +16,7 @@ SETS = {"orunners": {0x84F5AD92: "epr-15620.ic37", 0xD98B765A: "epr-15621.ic40"}
 REGIONS = {"orunners": "World", "orunnersu": "US", "orunnersj": "Japan"}
 ROMS = COMMON | {c: n for s in SETS.values() for c, n in s.items()}
 MEGA, RACING = "5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2", "18dfdeb50780c2623e60a6587d7ed701a1cf81f1"       # the USA versions
+RACING_EUROPE = "bb26ddde26cd07191d872e8a76a170ca3326f781"
 HALVES = 0x99E83BE0, 0xAA2F8743                             # Virtua Racing Deluxe from Europe, as MAME has it: two chips
 MOST = 40 << 20
 
@@ -108,7 +109,7 @@ def find(files, work):
             if hashlib.sha1(rom[:0x300000]).hexdigest() == RACING: found["racing"], which["racing"] = write(f"{work}/racing.bin", rom[:0x300000]), "USA"
             elif "racing" not in found:
                 other = versions.racing(rom, np.load(versions.DATA))
-                if other: found["racing"], which["racing"] = write(f"{work}/racing.bin", other), "another"
+                if other: found["racing"], which["racing"] = write(f"{work}/racing.bin", other), "Europe" if hashlib.sha1(rom[:0x300000]).hexdigest() == RACING_EUROPE else "another"
                 else: wrong.append(f"{label} is Virtua Racing Deluxe ({text}), but the car's data is not in it as expected. The USA version works. Check sum of the file: {c:08X}.")
         elif "VIRTUARACING" in title: wrong.append(f"{label} is Virtua Racing for the Mega Drive. This needs Virtua Racing Deluxe for the 32X.")
         else: wrong.append(f"{label} is another game: {text}.")

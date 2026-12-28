@@ -33,7 +33,7 @@ Your own copies of three games. File names do not matter: the builder looks at w
 |---|---|---|
 | OutRunners, arcade | nearly everything | World, US or Japan: MAME's sets `orunners`, `orunnersu`, `orunnersj` |
 | OutRunners, Mega Drive / Genesis | nine songs and a jingle | USA, SHA-1 `5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2` |
-| Virtua Racing Deluxe, 32X | the Virtua Formula car | USA, SHA-1 `18dfdeb50780c2623e60a6587d7ed701a1cf81f1`. Other versions work if the car's data is the same in them, which has not been tried |
+| Virtua Racing Deluxe, 32X | the Virtua Formula car | USA, SHA-1 `18dfdeb50780c2623e60a6587d7ed701a1cf81f1`, or Europe, SHA-1 `bb26ddde26cd07191d872e8a76a170ca3326f781`. The Japan version works if the car's data is the same in it, which has not been tried |
 
 A split MAME set for the US or Japan holds only two files: add `orunners.zip` as well. Cartridges may also be `.smd` files, byte-swapped or padded. 7z and RAR files have to be unpacked first.
 
