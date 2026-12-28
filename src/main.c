@@ -1153,7 +1153,7 @@ static void draw_object(const Obj *o, int k)
     if ((o->flags & 12) == 4) y -= h - 1; else if ((o->flags & 12) != 8) y -= h >> 1;
     i = ncmd;
     draw_sprite(x, y, w, h, clip, (o->flags & 0xC0) >> 2, at, t);
-    if (ncmd > i) { Cmd *c = &cmds[ncmd - 1]; c->pad = 0x200 | (x + (w >> 1) > 160 + pt[k].x) << 8 | o->model; c->grda = o->seg; }     /* for thin_out() */
+    if (ncmd > i) { Cmd *c = &cmds[ncmd - 1]; c->pad = 0x200 | who << 10 | (x + (w >> 1) > 160 + pt[k].x) << 8 | o->model; c->grda = o->seg; }     /* for thin_out() */
 }
 
 /* ------------------------------------------------------------ birds, animals, planes and balloons */
@@ -3224,7 +3224,90 @@ SMALL static void title_open(void)
     title.t = ring.lists = ring.asked = ring.since = 0;
 }
 
-/* The arcade asks to turn the key: a sign with a key that turns, and lettering that blinks. SIGN: with them */
+/* Who plays: three boards over the title, coloured like those of the gears. The letters are the large ones of the portraits, from IDLE.BIN. */
+#define MODE_TEX 0x1800                             /* between the longest list of the menus and the pictures of the ring */
+#define MODE_FROM ((const u32 *)STAGE_MEM)
+static int players;                                 /* 0: one, 1: split screen, 2: link cable */
+static FAR struct { Tex pic[28]; u32 dim[26]; int t, wait; } mode;     /* A to Z and two cars; where the pale colours of each letter lie; fields until the hint may change */
+
+SMALL static void mode_load(void)                   /* IDLE.BIN is in STAGE_MEM */
+{
+    static const char used[] = "SINGLEPAYRTCK";
+    static const u32 corner[2] = { 0xD294D294, 0xB18CB18C };      /* a board is 4 lighter at the top and 4 darker at the bottom */
+    const Tex *from = (const Tex *)(STAGE_MEM + MODE_FROM[0]);
+    const u8 *data = (const u8 *)(STAGE_MEM + MODE_FROM[1]);
+    u32 at = MODE_TEX + 32;
+    int i, k;
+    copy32(VDP1_VRAM + MODE_TEX, corner, 8);
+    for (i = 0; i < 15; i++) {
+        int n = i < 13 ? used[i] - 'A' : 13 + i;
+        Tex *t = &mode.pic[n];
+        const u16 *lut;
+        *t = from[i < 13 ? 75 + n : i == 13 ? 13 : 16];                     /* the yellow car and the red one, from the side */
+        lut = (const u16 *)(data + t->lut);
+        copy32(VDP1_VRAM + at, lut, 32);
+        copy32(VDP1_VRAM + at + 64, data + t->addr, t->w * t->h / 2);
+        for (k = 0; k < 16; k++) {
+            int c = lut[k], v = ((c & 31) + (c >> 5 & 31)) * 3 / 8;         /* bluish grey */
+            R16(VDP1_VRAM + at + 32 + 2 * k) = c > 0x8000 ? 0x8000 | (v + 4) << 10 | v << 5 | v : c;
+        }
+        t->lut = at; t->addr = at + 64;
+        if (n < 26) mode.dim[n] = at + 32;
+        at += 64 + ((t->w * t->h / 2 + 31) & ~31);
+    }
+}
+
+SMALL static void mode_box(int x, int y, int w, int h, int colour, int shaded)
+{
+    Cmd *c = cmd_new(4);
+    c->pmod = shaded ? 0x00C4 : 0x00C0; c->colr = 0x8000 | colour; c->grda = MODE_TEX >> 3;
+    c->xa = c->xd = x; c->xb = c->xc = x + w - 1; c->ya = c->yb = y; c->yc = c->yd = y + h - 1;
+}
+
+SMALL static void mode_screen(int x, int y, int w, int h, int n)     /* a television with a car on it */
+{
+    const Tex *t = &mode.pic[26 + n];
+    mode_box(x, y, w, h, 0x6F7B, 0); mode_box(x + 1, y + 1, w - 2, h - 2, 0x1CA5, 0);
+    w -= 6; if (w > t->w) w = t->w;
+    menu_sprite(t, 0, x + 3, y + (h - t->h * w / t->w) / 2 + (mode.t >> 3 & 1), w, t->h * w / t->w, 1);
+}
+
+SMALL static void mode_draw(void)
+{
+    static const char *const name[] = { "SINGLE PLAYER", "SPLIT SCREEN", "LINK PLAY" };
+    int i;
+    mode.t++;
+    mode_box(40, 205, 240, 13, 0x1CA5, 0);          /* behind the hint */
+    for (i = 0; i < 3; i++) {
+        const char *s = name[i];
+        int y = 113 + 30 * i, x = 98, on = i == players, k = mode.t >> 1 & 15;
+        if (k > 7) k = 15 - k;
+        mode_box(16, y, 288, 27, on ? 31 | (16 + 2 * k) << 5 : 18 << 10 | 6 << 5 | 4, 0);
+        mode_box(18, y + 2, 284, 23, on ? 22 | 3 << 5 | 3 << 10 : 11 << 10 | 4 << 5 | 3, 1);
+        if (i == 2) { mode_screen(22, y + 2, 32, 23, 0); mode_screen(60, y + 2, 32, 23, 1); mode_box(54, y + 18, 6, 2, 0x6F7B, 0); }
+        else if (i == 1) {                          /* one above the other */
+            const Tex *t = &mode.pic[26];
+            mode_box(26, y + 2, 62, 23, 0x6F7B, 0); mode_box(27, y + 3, 60, 10, 0x1CA5, 0); mode_box(27, y + 14, 60, 10, 0x1CA5, 0);
+            menu_sprite(t, 0, 32, y + 3 + (mode.t >> 3 & 1), 40, 9, 1); menu_sprite(t + 1, 0, 48, y + 14 + ((mode.t + 4) >> 3 & 1), 30, 9, 1);
+        } else mode_screen(26, y + 2, 62, 23, 0);
+        for (; *s; s++) {
+            Tex t;
+            if (*s == ' ') { x += 10; continue; }
+            t = mode.pic[*s - 'A'];
+            if (!on) t.lut = mode.dim[*s - 'A'];
+            menu_sprite(&t, 0, x, y + 13 - t.h * 5 / 16, t.w * 5 / 8, t.h * 5 / 8, 0);
+            x += t.w * 5 / 8 - (t.w > 24 ? 4 : 0);
+        }
+    }
+}
+
+SMALL static void mode_hint(int on)                 /* what is needed for it */
+{
+    static const char *const text[] = { "   ONE PLAYER AND ONE PAD   ", " TWO PLAYERS WITH A PAD EACH", "TWO SATURNS AND A LINK CABLE" };
+    hud_print(6, 26, on ? text[players] : "                            ");
+}
+
+/* The arcade asks to turn the key: a sign with a key that turns, and lettering that blinks. SIGN: 1 with them, 2 with the boards instead */
 SMALL static void title_step(int sign)
 {
     const Track *k = (const Track *)(CAR_MEM + TITLE_AT[1]);
@@ -3232,14 +3315,16 @@ SMALL static void title_step(int sign)
     if (!menu_list()) return;
     for (; n--; k++) {
         const Tex *p = (const Tex *)(CAR_MEM + TITLE_AT[0]) + k->pic;
-        if (sign && !n) {                           /* the copyright line lies over the sign */
+        if (sign == 1 && !n) {                           /* the copyright line lies over the sign */
             const Tex *q = (const Tex *)(CAR_MEM + TITLE_AT[0]) + TITLE_AT[6] - 3;
             menu_sprite(q + 1 + (title.t >> 3 & 1), CLOSE_TEX, 236, 144, 56, 80, 0);
             if (title.t % 30 < 24) menu_sprite(q, CLOSE_TEX, 40, 183, 240, 18, 0);
         }
+        if (sign == 2 && k->y > 190) continue;      /* the lines at the bottom make room */
         m = title.t - k->from;
         if (m >= 0 && m < k->ticks) menu_sprite(p, CLOSE_TEX, k->x + m * k->dx, k->y + m * k->dy, k->w, k->h, 0);
     }
+    if (sign == 2) mode_draw();
     cmd_new(0x8000);
     VDP1(0x02) = 3;
     title.sky[1] = title.sky[0]; title.road[1] = title.road[0];         /* sprites reach the screen one list later */
@@ -3581,16 +3666,17 @@ COLD static int name_step(int now, int pad)
 
 SMALL static void menu(int songs)
 {
-    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "PLAYERS", "FPS", "SOUND TEST", "START THE RACE" };
-    enum { TITLE, CARS, GEARS, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
-    static u8 loaded, players;                      /* 0: one, 1: split screen, 2: link cable */
+    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "SOUND TEST", "START THE RACE" };
+    enum { TITLE, MODE, CARS, GEARS, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
+    static u8 loaded;
     int calls = 0, welcome = 0, told = 0;           /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
-    int i, row = 6, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
+    int i, row = 5, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
     video_init();
     set_fade(255);
     music_play(T_NONE);
-    loading_open("|MENU.BIN|BOARD.BIN|RING.BIN|TITLE.BIN|TITLE2.BIN|SAYM.BIN|SAYB.BIN|");
+    loading_open("|IDLE.BIN|MENU.BIN|BOARD.BIN|RING.BIN|TITLE.BIN|TITLE2.BIN|SAYM.BIN|SAYB.BIN|");
+    load("IDLE.BIN", STAGE_MEM); mode_load();
     load("MENU.BIN", TEX_MEM); load("BOARD.BIN", BOARD_MEM); load("RING.BIN", RING_MEM); load("TITLE.BIN", TITLE_MEM);
     load("TITLE2.BIN", CAR_MEM); load("SAYM.BIN", SAY_MEM); load("SAYB.BIN", SAY_WIDE);
     if (way_new) {
@@ -3623,18 +3709,18 @@ SMALL static void menu(int songs)
     for (;; t++) {
         int want, who_picks;
         if (at == NAMING && !naming.on && !name_next()) { at = TABLE; idle = 0; dim = 190; naming.loaded = 0; kept = save_store(); hud_print(11, 24, kept ? "  TIMES SAVED" : "CANNOT SAVE HERE"); }
-        want = at == ROUTES ? 1 + map_side() : at == RECORDS ? 4 : at == PORTRAIT ? 5 : at == NAMING ? 6 : at == TITLE || at >= TABLE ? 0 : 3; who_picks = at == SECOND ? chosen2 : chosen;
+        want = at == ROUTES ? 1 + map_side() : at == RECORDS ? 4 : at == PORTRAIT ? 5 : at == NAMING ? 6 : at <= MODE || at >= TABLE ? 0 : 3; who_picks = at == SECOND ? chosen2 : chosen;
         if (want != shown) {
             if (want == 6) ; else if (want == 3) ring_open(who_picks); else if (want == 4) still_course(); else if (want == 5) { picture_open((const u8 *)STILL_FILE(3)); still.t = ring.lists = ring.asked = ring.since = 0; }
-            else if (want) menu_picture(want); else title_open();
+            else if (want) menu_picture(want); else { title_open(); if (at == MODE) title.t = 100; }
             shown = want; bright = 200;
         }
-        i = at == NAMING || at == ROUTES ? T_MAP : want != 3 ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
+        i = at == NAMING || at == ROUTES ? T_MAP : want != 3 && at != MODE ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
         if (i != playing && songs) music_play(playing = i);
         board.on = at == GEARS;
         second = at == SECOND;
         if (want == 3) ring_step(who_picks);
-        if (want == 0) title_step(at == TITLE);
+        if (want == 0) title_step(at == TITLE ? 1 : at == MODE ? 2 : 0);
         if (want == 4) still_record();
         if (want == 5) still_name();
         now = menu_press(&old);
@@ -3685,7 +3771,15 @@ SMALL static void menu(int songs)
                 if (now >> 8 != code[typed]) typed = now >> 8 == code[0];
                 else { if (typed++ > 4) now = 0; if (typed == 7) { typed = 0; say_line((void *)SAY_WIDE, SAY_CODE, timer()); } }
             }
-            if (now & (P_START | P_A | P_C)) { at = CARS; say_line((void *)SAY_MEM, SAY_START, timer()); welcome = 90; }
+            if (now & (P_START | P_A | P_C)) { at = MODE; say_line((void *)SAY_MEM, SAY_START, timer()); mode.wait = 4; }
+        } else if (at == MODE) {
+            i = now & (P_DOWN | P_RIGHT) ? 1 : now & (P_UP | P_LEFT) ? 2 : 0;
+            if (i) { players = (players + i) % 3; mode.wait = 4; }
+            if (mode.wait && ring.lists >= 5 && !--mode.wait) mode_hint(1);        /* the boards reach the screen later than text */
+            if (now & (P_START | P_A | P_C)) { at = CARS; welcome = 90; }
+            else if (now & P_B) { at = TITLE; say_stop(); }
+            two = players == 1;
+            if (at != MODE) mode_hint(0);
         } else if (at == SECOND) {
             if (now & P_RIGHT) chosen2 = (chosen2 + 1) % CARS_ALL;
             if (now & P_LEFT) chosen2 = (chosen2 + CARS_ALL - 1) % CARS_ALL;
@@ -3706,40 +3800,39 @@ SMALL static void menu(int songs)
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
             if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = 0; board.step = manual ? 0 : 8; welcome = 0; if (chosen < 8) say_line((void *)SAY_MEM, SAY_CARS + chosen, timer()); say_then(SAY_GEARS); }
-            if (now & P_B) { at = TITLE; welcome = 0; say_stop(); }
+            if (now & P_B) { at = MODE; welcome = 0; say_stop(); mode.wait = 4; }
         } else if (at == GEARS) {                   /* as in the arcade: left or right, then the pedal */
             i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : manual;
             if (i != manual) { manual = i; board.step = 0; }
-            if (now & (P_START | P_A | P_C)) { at = OPTIONS; dim = 190; row = 6; }
+            if (now & (P_START | P_A | P_C)) { at = OPTIONS; dim = 190; row = 5; }
             if (now & P_B) at = CARS;
         } else {
-            if (now & P_DOWN) row = (row + 1) % 7;
-            if (now & P_UP) row = (row + 6) % 7;
-            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 5 && now & (P_A | P_C) ? 1 : 0;
+            if (now & P_DOWN) row = (row + 1) % 6;
+            if (now & P_UP) row = (row + 5) % 6;
+            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 4 && now & (P_A | P_C) ? 1 : 0;
             if (i && row == 0) tour ^= 1;
             if (i && row == 1) easy ^= 1;
             if (i && row == 2 && songs) { music = (music + songs + i) % songs; }
-            if (i && row == 3) { players = (players + 3 + i) % 3; two = players == 1; }
-            if (i && row == 4) lock30 ^= 1;
+            if (i && row == 3) lock30 ^= 1;
             if (players == 2) tour = 0;             /* the cable knows only forks */
-            for (i = 0; i < 7; i++) {
+            for (i = 0; i < 6; i++) {
                 int y = 6 + 2 * i;
                 hud_print(5, y, i == row ? ">" : " "); hud_print(7, y, label[i]);
-                if (i < 5) {
+                if (i < 4) {
                     hud_print(16, y, "                        ");
-                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy ? "EASY" : "ARCADE" : i == 3 ? players == 2 ? "2, LINK CABLE" : two ? "2, SPLIT SCREEN" : "1" : i == 4 ? lock30 || players == 2 ? "30, LOCKED" : "60" : song[music]);
+                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy ? "EASY" : "ARCADE" : i == 3 ? lock30 || players == 2 ? "30, LOCKED" : "60" : song[music]);
                 }
             }
             tour_best();
-            if (row == 5 && now & (P_A | P_C)) { clear_rows(6, 20); at = SOUNDS; test.tune = T_NONE; continue; }
-            if ((now & P_START) || (row == 6 && now & (P_A | P_C))) {
+            if (row == 4 && now & (P_A | P_C)) { clear_rows(6, 20); at = SOUNDS; test.tune = T_NONE; continue; }
+            if ((now & P_START) || (row == 5 && now & (P_A | P_C))) {
                 if (!players) break;
                 if (players == 2) {
                     clear_rows(6, 20); at = CALLING; calls = 0;
                     net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;
                     net.out.dice = (net.out.dice + 1) * 1103515245 + (timer() << 8) + t;
                     cable_open();
-                    hud_print(8, 9, "JOIN TWO CONSOLES WITH"); hud_print(8, 10, "A LINK CABLE, AND PICK"); hud_print(8, 11, "THIS ON BOTH OF THEM.");
+                    hud_print(8, 9, "JOIN TWO CONSOLES WITH"); hud_print(8, 10, "A LINK CABLE, AND PICK"); hud_print(8, 11, "LINK PLAY ON BOTH.");
                     hud_print(8, 17, "B: BACK");
                     continue;
                 }
@@ -3878,7 +3971,7 @@ static FAR struct { int shown, fields, cpu, vdp1; u16 late[31]; } pace;       /*
 #endif
 
 /* Start during a race, on either pad. Returns 1 to leave the race. Everything stands still: the picture stays, darker. */
-COLD static int pause_race(void)
+SMALL static int pause_race(void)
 {
     enum { X = 10, Y = 10, W = 20,
 #ifdef COUNTS
@@ -3988,10 +4081,12 @@ static int cost_of(const Cmd *c, const Part *b, int size)
     return size + lines * 12 + (skipped > 0 ? skipped * lines >> 1 : 0);
 }
 
+static int crowded;                                 /* pictures since the chip was late, counting down: with two players the processor has no time to look at every picture */
 static void thin_out(void)
 {
+    const int shows = SHOWS >> two, shows_more = SHOWS_MORE >> two;
     static int lean, more;                          /* pictures for which it goes on */
-    struct { int kind; Cmd *c; Part near, at; } row[8];     /* the newest of each kind, and the one before it */
+    struct { int kind; Cmd *c; Part near, at; } row[8];     /* the newest of each kind, and the one before it; with two players, of each view */
     int i, k, n = 0, sum = 0, saved = 0, size;
     for (i = 3; i < ncmd; i++) {
         Part b;
@@ -4004,14 +4099,16 @@ static void thin_out(void)
         Cmd *c = &cmds[i], *was;
         Part b, p, q;
         if (!c->pad || !part_of(c, &b)) continue;
+        if (two) { if (c->pad >> 10 & 1) { if (b.y0 < 112) b.y0 = 112; } else if (b.y1 > 111) b.y1 = 111; }
+        if (!dots(&b)) continue;
         for (k = 0; k < n && row[k].kind != c->pad; k++) ;
         if (k == n) { if (n < 8) { row[n].kind = c->pad; row[n].c = 0; row[n++].at = b; } continue; }
         was = row[k].c;                             /* stands between NEAR and this one; 0: nothing before it */
-        if (was && (size = dots(&row[k].at)) > 1000) {
+        if (was && (size = dots(&row[k].at)) > 1000 >> two) {
             int d = c->grda - was->grda;
             p = both(&row[k].at, &row[k].near); q = both(&row[k].at, &b);
             size -= dots(&p) + dots(&q); p = both(&p, &q); size += dots(&p);
-            if (d > 0 && was->grda / d & 1 && size < (more ? SHOWS_MORE : SHOWS)) {
+            if (d > 0 && was->grda / d & 1 && size < (more ? shows_more : shows)) {
                 was->ctrl |= 0x4000; saved += cost_of(was, &row[k].at, dots(&row[k].at));
                 row[k].at = row[k].near;            /* NEAR stays the one before it */
                 c = 0;                              /* and this one stays */
@@ -4027,7 +4124,7 @@ static void thin_out(void)
 COLD static void send_picture(const View *v)
 {
     if (!fast) return;
-    if (!two) thin_out();
+    if (!two) thin_out(); else if (crowded) { crowded--; thin_out(); }
     list_at ^= 1; table_at = table_at == 2 ? 0 : table_at + 1;
     copy32(VDP1_VRAM + LIST(list_at), cmds, ncmd * 32);
     copy32(VDP2_VRAM + TABLE(table_at), v->line, sizeof v->line);
@@ -4057,7 +4154,7 @@ COLD static int swap_fast(int drawing, u16 *last)
     R16(VDP1_VRAM + LIST(list_at) + 32 + 2) = (LIST(list_at) + (clean ? 3 : 2) * 32) >> 3;
     R16(VDP1_VRAM + 2) = LIST(list_at) >> 3; R16(VDP1_VRAM) = 0x5000;
     *last = timer() - t;
-    (void)late;
+    if (n > 1 && !late) crowded = 90;
     if (n > 1) COUNT(if (late) pace.cpu++; else pace.vdp1++);
     return n;
 }

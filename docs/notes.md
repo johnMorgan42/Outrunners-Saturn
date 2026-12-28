@@ -8,11 +8,22 @@ Places such as 0x9DCC are addresses in the arcade's program.
 
 The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
 
+- **Who plays is asked first**: Start on the title opens SINGLE PLAYER, SPLIT SCREEN and LINK PLAY, then comes the car selection. PLAYERS is gone from the options. The last choice is
+  marked, and kept in the save file as before (save.two). B goes back one screen, from the first car to this choice and from there to the title. With split screen player 2 still picks a
+  car after the options, and the link cable still has the courses with forks and 30 pictures a second only.
+  The boards lie over the moving title (mode_draw), so no register of the VDP2 is set differently. Their letters and the two cars come from IDLE.BIN, which is read
+  with the menu for this and copied to 0x1800 in VDP1 memory, between the lists of the menus (192 commands at most) and the pictures of the car selection.
+  Tested in Mednafen: all three choices, going back from everywhere, one race start each in one player and split screen, the call for the other console, the demo race, and the title after a
+  race and after a name entry. Not tested: a real Saturn, a real link cable.
 - The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
 - The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
   The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).
 - Mednafen comes close to that with 240/256 more time for each dot and time for the dots that are skipped when a sprite is made smaller. thin_out counts those dots and the lines of a sprite now, and BUDGET is
   170000. With that setting there are 229 late pictures instead of 308 of 11925, on 8 stages with many.
+- **thin_out also works in split screen**, for 90 pictures after the sprite chip was late: the processor has no time to look at every picture there. Saturn Mode with two cars driving
+  themselves up to the sixth stage, same setting: 12617 of 12889 in time, 97.9%, instead of 12521 (processor late 113 times instead of 40, sprite chip 159 instead of 328).
+- Link play in two Mednafens joined together: the choice in the menu, the connection, a race into the second stage until the time ran out, pause and carrying on from either side, and
+  what is shown when the other player leaves. FPS shows 30, LOCKED there. This was with the build before the change for split screen.
 - Player 2's auto-drive in the second Ocean Tunnel (see OUTRUN48): the car runs into other traffic, as player 1's does there and in other courses. Both drive on afterwards.
 
 # 60 pictures a second (test, on a branch of its own)
