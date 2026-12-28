@@ -20,6 +20,9 @@ The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
   With the link cable each console keeps its own clock and its own setting, as before.
   Tested in Mednafen: the choice both ways round, and a race that drives itself on each of the three with the clock logged at both ends of every linking road; MEDIUM in split screen over the
   first one. Not tested: a real Saturn, a real link cable, the setting read back from the backup memory.
+- **Name entry: colours change in the blanking**. The evening's next colours (three times a second) were written after the pads had been read, which takes the whole blanking, so
+  they reached colour memory in lines 9 to 11 of the picture (measured in Mednafen). A real Saturn most likely shows stray dots then (no source found for it), which would be the flickering line seen on one; emulators do not
+  show it. menu_press() now writes them while the pads answer, in lines 224 and 225. Not tested: a real Saturn. The map after a race still changes colours inside the picture (map_light).
 - The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
 - The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
   The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).

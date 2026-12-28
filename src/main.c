@@ -2854,12 +2854,20 @@ static void menu_picture(int n) { picture_open((const u8 *)TEX_MEM + (n - 1) * P
 
 static int second;                                  /* player 2 picks: their driver stands on the other side, in yellow */
 
+static struct { const u16 *from; int first; } evening;      /* the name entry's next colours, from number FIRST on */
+
 static u16 menu_press(u16 *old)                     /* one field; buttons that went down */
 {
     u16 pad, now;
     while (VDP2(0x04) & 8) ;
     while (!(VDP2(0x04) & 8)) ;
-    pad = pad_read();
+    pad_ask();
+    if (evening.from) {                             /* while the pads answer: once the picture has begun, a real console most likely shows stray dots */
+        int i;
+        for (i = evening.first; i < 256; i++) R16(VDP2_CRAM + i * 2) = evening.from[i];
+        evening.from = 0;
+    }
+    pad = pad_take();
     if (second) {
         pad = pads[1] | (pad & P_B);
 #ifdef NINTH_TEST
@@ -3638,11 +3646,9 @@ COLD static void name_draw(void)
 COLD static int name_step(int now, int pad)
 {
     const s16 *p = (const s16 *)NAMED(8), *pass = (const s16 *)NAMED(7);
-    const u16 *pal;
     int i, t = ++naming.t, k = (naming.at - 1) & 31;
-    i = t / 20; if (i >= p[0]) i = p[0] - 1;
-    pal = (const u16 *)(p + 2) + 256 * i;
-    if (t % 20 == 0) for (i = p[1]; i < 256; i++) R16(VDP2_CRAM + i * 2) = pal[i];
+    i = (t + 1) / 20; if (i >= p[0]) i = p[0] - 1;
+    if ((t + 1) % 20 == 0) { evening.from = (const u16 *)(p + 2) + 256 * i; evening.first = p[1]; }     /* menu_press() writes them in the next blanking */
     for (i = 0; i < pass[0]; i++) if (pass[1 + 3 * i] == t % 1300) sound_play(i % 3 ? i % 3 > 1 ? S_BLUE : S_PICKUP : S_TAXI);
     name_draw();
     if (naming.over) return t - naming.over >= N_REST + 60;
@@ -3756,7 +3762,7 @@ SMALL static void menu(int songs)
             if (ring.lists < 5) naming.t = 0;       /* the picture is not there yet */
             if (naming.over && naming.t - naming.over > N_REST) { bright = (naming.t - naming.over - N_REST) * 4; if (bright > 255) bright = 255; }
             if (name_step(now, pads[0] | pads[1])) {
-                best_course(naming.best); naming.on = 0; set_fade(bright = 255); clear_rows(0, 27);
+                best_course(naming.best); naming.on = 0; evening.from = 0; set_fade(bright = 255); clear_rows(0, 27);
             }
         } else if (at == TABLE) {
             show_best(naming.mine, t);
