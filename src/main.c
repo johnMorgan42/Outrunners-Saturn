@@ -3742,7 +3742,7 @@ SMALL static void menu(int songs)
         } else if (at >= RECORDS) {
             if (ring.lists >= 5) still.t++;
             hud_print(9, 22, t & 32 || ring.lists < 5 ? "                     " : "TURN THE IGNITION KEY");
-            if (now) { at = TITLE; idle = 0; }
+            if (now) { at = TITLE; idle = 0; clear_rows(22, 22); }
             else if (at == PORTRAIT) { if (still.t > 150) { demo_on = 1; hud_print(9, 22, "                     "); goto leave; } }
             else {
                 i = still.t;
