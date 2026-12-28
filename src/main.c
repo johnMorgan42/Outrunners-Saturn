@@ -3951,7 +3951,7 @@ SMALL static void say_race(void)
    can go if the one before it and the one behind it cover nearly all of its place. Which ones depends on their place on the road, or they
    would flicker. */
 #ifndef BUDGET
-#define BUDGET 185000                               /* what the chip gets done in time, in dots */
+#define BUDGET 170000                               /* what the chip gets done in time, in dots */
 #endif
 #ifndef SHOWS
 #define SHOWS 1200                                  /* dots that may change where one is left out, and where that is not enough */
@@ -3981,6 +3981,13 @@ static Part both(const Part *a, const Part *b)
     return p;
 }
 
+/* The chip's time for a picture of so many dots: a line costs about 12 more, and it reads the dots that are left out of a line, too. */
+static int cost_of(const Cmd *c, const Part *b, int size)
+{
+    int lines = b->y1 - b->y0 + 1, skipped = (c->ctrl & 15) == 1 ? (c->size >> 8) * 8 - (c->xc - c->xa + 1) : 0;
+    return size + lines * 12 + (skipped > 0 ? skipped * lines >> 1 : 0);
+}
+
 static void thin_out(void)
 {
     static int lean, more;                          /* pictures for which it goes on */
@@ -3988,8 +3995,8 @@ static void thin_out(void)
     int i, k, n = 0, sum = 0, saved = 0, size;
     for (i = 3; i < ncmd; i++) {
         Part b;
-        sum += 100;
-        if ((k = part_of(&cmds[i], &b))) sum += k + (b.y1 - b.y0) * 8;
+        sum += 60;
+        if ((k = part_of(&cmds[i], &b))) sum += cost_of(&cmds[i], &b, k);
     }
     if (sum > BUDGET) lean = 90; else if (lean && sum < BUDGET - BUDGET / 8) lean--;
     if (!lean) { more = 0; return; }
@@ -4005,7 +4012,7 @@ static void thin_out(void)
             p = both(&row[k].at, &row[k].near); q = both(&row[k].at, &b);
             size -= dots(&p) + dots(&q); p = both(&p, &q); size += dots(&p);
             if (d > 0 && was->grda / d & 1 && size < (more ? SHOWS_MORE : SHOWS)) {
-                was->ctrl |= 0x4000; saved += dots(&row[k].at) + (row[k].at.y1 - row[k].at.y0) * 8;
+                was->ctrl |= 0x4000; saved += cost_of(was, &row[k].at, dots(&row[k].at));
                 row[k].at = row[k].near;            /* NEAR stays the one before it */
                 c = 0;                              /* and this one stays */
             }

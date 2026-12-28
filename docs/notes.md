@@ -11,6 +11,9 @@ The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
 - The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
 - The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
   The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).
+- Mednafen comes close to that with 240/256 more time for each dot and time for the dots that are skipped when a sprite is made smaller. thin_out counts those dots and the lines of a sprite now, and BUDGET is
+  170000. With that setting there are 229 late pictures instead of 308 of 11925, on 8 stages with many.
+- Player 2's auto-drive in the second Ocean Tunnel (see OUTRUN48): the car runs into other traffic, as player 1's does there and in other courses. Both drive on afterwards.
 
 # 60 pictures a second (test, on a branch of its own)
 
