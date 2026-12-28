@@ -3,6 +3,7 @@
 NUMBER: only these, counted from 0"""
 import os, subprocess, sys
 import numpy as np
+from pack import level
 REC, OUT = sys.argv[1:3]
 HZ = 44100
 
@@ -28,7 +29,7 @@ for i, (code, secs, fade) in enumerate(SONGS):
     if sys.argv[3:] and str(i) not in sys.argv[3:]: continue
     x = read("M" + code); t = times("M" + code)[code.lower()]
     x = x[int(t * HZ):int((t + secs) * HZ)].astype(float)
-    x *= min(.17 / x.std(), 1.1 / np.percentile(np.abs(x), 99.99))              # all about as loud
+    level(x)
     n = int(fade * HZ); x[-n:] *= np.linspace(1, 0, n)
     x = np.clip(np.round(x * 32767), -32768, 32767).astype("<i2")
     x = np.pad(x, (0, -len(x) % 588))

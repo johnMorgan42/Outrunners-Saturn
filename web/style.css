@@ -21,6 +21,7 @@ button, .button { display: inline-block; font: inherit; font-weight: 700; border
 button:hover:enabled, .button:hover { background: #b3154a; } .button.second { background: var(--plum); } .button.second:hover { background: #37104d; }
 button:disabled { background: #cdbfc8; color: #55465c; cursor: default; } button:focus-visible, a:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
 #build { width: 100%; font-size: 1.1rem; } #build[hidden] { display: none; }
+#lean { display: block; margin: 0 0 .8rem; font-size: .95rem; color: var(--soft); } #lean[hidden] { display: none; } #lean input { width: 1.1em; height: 1.1em; margin: 0 .35em 0 0; vertical-align: -.2em; accent-color: var(--hot); }
 #note { min-height: 1.55em; margin: .9rem 0; white-space: pre-line; overflow-wrap: anywhere; } #note.bad { color: #a11130; font-weight: 600; }
 progress { width: 100%; height: 1.1rem; accent-color: var(--hot); } #doing { margin: .4rem 0 0; font-variant-numeric: tabular-nums; }
 dl { margin: 0; } dt { font-weight: 700; } dd { margin: 0 0 .9rem; } dd:last-child { margin: 0; }

@@ -51,29 +51,42 @@ async function bootPieces() {
   }));
   return out;
 }
+const MEMORY = /memory|allocation|RangeError/i;
 const expand = p => new RegExp("^" + p.replace(/\./g, "\\.").replace(/\?/g, ".") + "$");
 
 async function makeFiles(progress) {
   const made = {}, todo = [...JOBS], total = JOBS.reduce((t, j) => t + j.weight, 0); let done = 0, failed; const doing = new Set(), finished = new Set();
-  const blobs = await bootPieces(), memory = navigator.deviceMemory || 8, many = Math.max(1, Math.min(memory < 8 ? 2 : 4, navigator.hardwareConcurrency || 2));
+  const blobs = await bootPieces(), memory = navigator.deviceMemory || 6, most = $("less").checked || memory < 4 ? 1 : memory < 6 ? 2 : memory < 8 ? 3 : 4;      // Firefox and Safari do not tell
+  const many = Math.max(1, Math.min(most, navigator.hardwareConcurrency || 2));
   const makers = new Map(); for (const j of JOBS) for (const p of j.out.split(" ")) if (!j.replaces?.includes(p)) makers.set(p, j);
   const maker = f => makers.get(f) || [...makers].find(([p]) => expand(p).test(f))[1];
   const needs = new Map(JOBS.map(j => [j, new Set([...(j.after || []), ...(j.lengths || [])].map(maker))]));
   let wake = []; const changed = () => { wake.forEach(f => f()); wake = []; };
   const show = () => progress(done / total * .96, [...doing].map(j => j.name).join(", "));
+  let lanes = many; const helpers = [];
+  async function lane(helper) {                             // when memory runs out: its job goes back, and there is one at a time fewer. The last one gets two more tries
+    for (let tries = 0; ; tries++) {
+      helpers.push(helper);
+      try { return await work(helper); } catch (e) {
+        helper.worker.terminate(); console.warn(e); if (failed || !MEMORY.test(e.message) || lanes === 1 && tries > 1) throw e;
+        if (lanes > 1) { lanes--; changed(); return; }
+        helper = new Helper();
+      }
+    }
+  }
   async function work(helper) {
     await helper.ready; await helper.ask("games", { games, blobs });
-    while (todo.length && !failed) {
+    while ((todo.length || doing.size) && !failed) {      // a job of another one may come back
       const i = todo.findIndex(j => [...needs.get(j)].every(n => finished.has(n))); if (i < 0) { await new Promise(f => wake.push(f)); continue; }
       const [j] = todo.splice(i, 1); doing.add(j); show();
-      const files = Object.fromEntries((j.after || []).map(n => [n, made[n]])), sizes = j.lengths && Object.fromEntries(j.lengths.map(n => [n, made[n].length]));
+      const files = Object.fromEntries((j.after || []).map(n => [n, made[n]])), sizes = j.lengths && Object.fromEntries(j.lengths.map(n => [n, made[n].size]));
       const { name, weight, after, lengths, replaces, ...args } = j;
-      try { Object.assign(made, await helper.ask("job", { ...args, files, sizes })); } catch (e) { e.message = `${name}: ${e.message}`; throw e; }
+      try { Object.assign(made, await helper.ask("job", { ...args, files, sizes })); } catch (e) { doing.delete(j); todo.unshift(j); changed(); e.message = `${name}: ${e.message}`; throw e; }
       doing.delete(j); finished.add(j); done += weight; show(); changed();
     }
   }
-  const helpers = [first, ...Array.from({ length: many - 1 }, () => new Helper())]; first = undefined;
-  try { await Promise.all(helpers.map(h => work(h).catch(e => { failed ??= e; changed(); throw e; }))); } finally { helpers.forEach(h => h.worker.terminate()); }
+  const begin = [first, ...Array.from({ length: many - 1 }, () => new Helper())]; first = undefined;
+  try { await Promise.all(begin.map(h => lane(h).catch(e => { failed ??= e; changed(); throw e; }))); } finally { helpers.forEach(h => h.worker.terminate()); }
   return made;
 }
 
@@ -86,14 +99,14 @@ function makeDisc(made, progress) {
 }
 
 $("build").onclick = async () => {
-  busy = true; $("build").hidden = true; $("working").hidden = false; $("ready").hidden = true; note(""); const began = Date.now(); first ??= new Helper(); let at = 0, text = "Getting ready";
+  busy = true; $("build").hidden = $("lean").hidden = true; $("working").hidden = false; $("ready").hidden = true; note(""); const began = Date.now(); first ??= new Helper(); let at = 0, text = "Getting ready";
   const show = () => { const s = Math.round((Date.now() - began) / 1000); $("bar").value = at; $("doing").textContent = `${Math.floor(at * 100)}% after ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. ${text}`; };
   const clock = setInterval(show, 1000), progress = (a, t) => { at = a; if (t) text = `Making ${t}`; show(); }; show();
   try {
     const disc = await makeDisc(await makeFiles(progress), progress), link = (id, blob, name) => { $(id).href = URL.createObjectURL(blob); $(id).download = name; };
     link("zip", disc.zip, "Outrunners 1.2.zip"); link("bin", disc.bin, "Outrunners 1.2.bin"); link("cue", disc.cue, "Outrunners 1.2.cue"); $("ready").hidden = false; $("ready").scrollIntoView({ block: "nearest" });
   } catch (e) {
-    console.error(e); $("build").hidden = false; const s = e.message;
-    note((/memory|allocation|RangeError/i.test(s) ? "Your browser ran out of memory. Close other tabs and programs and try again.\n" : "Sorry, the disc could not be built. You can try again, or report this on GitHub:\n") + (s.length > 700 ? s.slice(0, 200) + " … " + s.slice(-450) : s), true);
+    console.error(e); $("build").hidden = $("lean").hidden = false; const s = e.message;
+    note((MEMORY.test(s) ? "Your browser ran out of memory. Close other tabs and programs, tick “Use less memory” and try again.\n" : "Sorry, the disc could not be built. You can try again, or report this on GitHub:\n") + (s.length > 700 ? s.slice(0, 200) + " … " + s.slice(-450) : s), true);
   } finally { clearInterval(clock); $("working").hidden = true; busy = false; }
 };

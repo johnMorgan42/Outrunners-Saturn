@@ -5,6 +5,7 @@ Each song is cut after so many rounds that it lasts more than two minutes, and t
 import sys, wave
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
+from pack import level, pack, sounding
 HZ = 44100
 # number in the sound test, name in the port, seconds until it starts again as round_of found them in the USA version's recordings (0: it ends by itself).
 # Knowing this, every recording gives the same length: MEGA DRIVER sounds as much alike after 166.8 s. By the game's sound driver, MEGA DRIVER has 13.9 s
@@ -29,21 +30,14 @@ def round_of(x, about):
 
 def song(arg):
     i, (code, name, about) = arg; w = wave.open(f"{sys.argv[1]}/{code:02d}.wav"); assert w.getframerate() == HZ
-    x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2).mean(1) / 32768; x -= x.mean()
-    on = np.nonzero(np.abs(x) > .004)[0]; x = x[max(0, on[0] - 200):on[-1] + 1]
+    x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2).mean(1); x /= 32768; x -= x.mean()
+    a, b = sounding(x); x = x[max(0, a - 200):b + 1]
     if not about: out = x; note = "plays once"
     else:
         L, ok, spread = round_of(x.astype("f4"), about); n = L * -(-120 * HZ // L); assert n <= len(x), (name, L / HZ)
-        out = x[:n].copy(); note = "round %.3f s, %d of them, alike %.2f, ms %s" % (L / HZ, n // L, ok, spread)
-    out *= min(.17 / out.std(), 1.1 / np.percentile(np.abs(out), 99.99)); k = int(.03 * HZ); out[-k:] *= np.linspace(1, 0, k)
-    n = -(-len(out) // 1984) * 1984; out = np.interp(np.arange(n) * (len(out) / n), np.arange(len(out)), out)       # whole sectors, or it would stumble there
-    s = np.clip(np.round(out * 32767), -32768, 32767).astype(np.int32); b = s.reshape(-1, 31, 64)
-    peak = np.abs(b).max(2); shift = np.zeros_like(peak)
-    for q in range(1, 9): shift[peak > (127 << q - 1)] = q
-    y = np.clip((b + (1 << shift >> 1)[..., None]) >> shift[..., None], -128, 127)
-    head = np.zeros((len(b), 64), "u1"); head[:, :31] = shift
-    np.concatenate([head, y.astype("i1").view("u1").reshape(len(b), -1)], 1).tofile(f"{sys.argv[2]}/SONG{i:02d}.PCM")
-    return f"song {i} {name}: {len(s) / HZ:.1f} s, level {s.std():.0f}, {note}"
+        out = x[:n].copy(); del x; note = "round %.3f s, %d of them, alike %.2f, ms %s" % (L / HZ, n // L, ok, spread)
+    level(out); k = int(.03 * HZ); out[-k:] *= np.linspace(1, 0, k); n, top = pack(out, f"{sys.argv[2]}/SONG{i:02d}.PCM")
+    return f"song {i} {name}: {n / HZ:.1f} s, peak {top}, {note}"
 
 if __name__ == "__main__":
     todo = [s for s in enumerate(SONGS, 30) if not sys.argv[3:] or str(s[1][0]) in sys.argv[3:]]
