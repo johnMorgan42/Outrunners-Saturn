@@ -4,7 +4,7 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
-# Outrunners 1.2 (candidate)
+# Outrunners 1.2
 
 The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
 
@@ -19,10 +19,10 @@ The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
   each, so ARCADE loses that, MEDIUM 4.5 to 6 seconds and EASY nothing. In the save file (save.easy) 0 is still ARCADE and 1 EASY, and MEDIUM is 2.
   With the link cable each console keeps its own clock and its own setting, as before.
   Tested in Mednafen: the choice both ways round, and a race that drives itself on each of the three with the clock logged at both ends of every linking road; MEDIUM in split screen over the
-  first one. Not tested: a real Saturn, a real link cable, the setting read back from the backup memory.
+  first one. A real Saturn keeps the setting in its backup memory. Not tested: a real link cable.
 - **Name entry: colours change in the blanking**. The evening's next colours (three times a second) were written after the pads had been read, which takes the whole blanking, so
   they reached colour memory in lines 9 to 11 of the picture (measured in Mednafen). A real Saturn most likely shows stray dots then (no source found for it), which would be the flickering line seen on one; emulators do not
-  show it. menu_press() now writes them while the pads answer, in lines 224 and 225. Not tested: a real Saturn. The map after a race still changes colours inside the picture (map_light).
+  show it. menu_press() now writes them while the pads answer, in lines 224 and 225. On a real Saturn the line is gone with this. The map after a race still changes colours inside the picture (map_light).
 - The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
 - The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
   The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).

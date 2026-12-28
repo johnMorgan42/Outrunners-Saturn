@@ -59,7 +59,7 @@ Keep left or right at a fork to choose the road.
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.2, the version this builds, shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. Test discs of each ran well on a real Saturn with a Saroo. The two together have only been tried in Mednafen.
+- Outrunners 1.2, the version this builds, shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
 - Link play has only been tried with two emulators joined together, never with a real cable. There the other player sees the yellow car in place of Virtua Formula.
 - The US and Japan arcade sets give the same pictures, courses and cars as the World set, to the byte, and record the same sounds. A disc made on the web page from the Japan set started in Yabause.
