@@ -144,9 +144,10 @@ def turn_of(n):
     return about(1, -(YAW[n & 7] if n < 48 else YAW[n - 40])) @ HOME
 
 
-def pose(car, n, look=0, **more):
+def pose(car, n, look=0, tilt=None, **more):
+    """tilt: another height to look from than the arcade's for this picture"""
     points, faces = car.turned(look)
-    tilt = TILT + (6 * (n >> 3) if n < 48 else 0)
+    if tilt is None: tilt = TILT + (6 * (n >> 3) if n < 48 else 0)
     v = draw(points, faces, turn_of(n), tilt=tilt, ground=None if n >= 52 else 0, pivot=MIDDLE if n >= 52 else 0, **more)
     h, w = v.shape
     return cut(v, (w // 2, h // 2 + FOOT))

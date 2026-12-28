@@ -10,7 +10,7 @@ CAR8 holds rivals 0 to 6. If only one other car is loaded in future, use `C.conv
 ## Files that now know nine cars
 | File | What changed |
 |---|---|
-| RING.BIN | 144 steps instead of 128, still 16 from car to car. Part 9 is new: 144 x u16, how far the sky is moved. 652796 bytes. |
+| RING.BIN | 144 steps instead of 128, still 16 from car to car. Part 9 is new: 144 x u16, how far the sky is moved. 649116 bytes. The ninth car is seen from the same low height all round, not from 18 degrees higher at the front as the arcade's cars are: its long nose would rise behind the driver who leans on its rear wing. |
 | MENU.BIN | `car_pal[9][16]`, `sign[19]`; the ninth car is sign 18, so `10 + chosen` still works. |
 | CLOSE0, CLOSE1 | part 6 has 9 x 3 views. |
 | IDLE.BIN | pictures 101 to 103 are the three small views; the first records follow the pictures as before. |
