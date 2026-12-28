@@ -33,7 +33,7 @@ function record(name, lba, size, folder) {
   b[0] = b.length; both(v, 2, 4, lba); both(v, 10, 4, size); b.set([126, 12, 24, 0, 0, 0, 0], 18); b[25] = folder ? 2 : 0; both(v, 28, 2, 1); b[32] = name.length; b.set(name, 33); return b;
 }
 function start(ip, files, end) {                            // sectors 0 to 36
-  const s = new Uint8Array(FIRST * 2048); s.set(ip); const list = [record([0], 18, 0, 1), record([1], 18, 0, 1), ...files.map(f => record(text(f.name + ";1"), f.lba, f.data.length))];
+  const s = new Uint8Array(FIRST * 2048); s.set(ip); const list = [record([0], 18, 0, 1), record([1], 18, 0, 1), ...files.map(f => record(text(f.name + ";1"), f.lba, count(f.data)))];
   let at = 0; for (const r of list) { if (at % 2048 + r.length > 2048) at = sectors(at) * 2048; s.set(r, 18 * 2048 + at); at += r.length; }
   const size = sectors(at) * 2048, root = record([0], 18, size, 1); if (size > 14 * 2048) throw Error("too many files"); s.set(root, 18 * 2048); s.set(record([1], 18, size, 1), 18 * 2048 + root.length);
   const d = s.subarray(16 * 2048, 17 * 2048), v = new DataView(d.buffer, d.byteOffset); d.fill(32, 8, 72); d.set([1, ...text("CD001"), 1, 0]);
@@ -58,17 +58,19 @@ function zip(entries) {                                     // nothing is packed
   return new Blob([...parts, ...index, e.buffer], { type: "application/zip" });
 }
 
-onmessage = ({ data: made }) => {
+const count = d => d.size ?? d.length, read = async d => d instanceof Blob ? new Uint8Array(await d.arrayBuffer()) : d;      // the long ones are Blobs, and read one at a time
+
+onmessage = async ({ data: made }) => {
   try {
     const tracks = TRACKS.map(n => made[n]), names = Object.keys(made).filter(n => /\.(BIN|PCM|TEX)$/.test(n)).concat("TRACKS.BIN").sort();
     made["TRACKS.BIN"] = new Uint8Array(2048); let lba = FIRST;
-    const files = names.map(name => { const f = { name, data: made[name], lba }; lba += sectors(f.data.length); return f; }), end = lba + 150;
+    const files = names.map(name => { const f = { name, data: made[name], lba }; lba += sectors(count(f.data)); return f; }), end = lba + 150;
     const songs = files.filter(f => f.name.startsWith("SONG")), v = new DataView(made["TRACKS.BIN"].buffer); let p = 4; v.setUint32(0, songs.length + tracks.length);   // where each piece starts and ends
     const row = (a, b) => { v.setUint32(p, a); v.setUint32(p + 4, b); p += 8; };
-    for (const f of songs) row(150 + f.lba, 150 + f.lba + (f.data.length >> 11));
+    for (const f of songs) row(150 + f.lba, 150 + f.lba + (count(f.data) >> 11));
     let at = end; const msf = f => [f / 4500 | 0, (f / 75 | 0) % 60, f % 75].map(n => String(n).padStart(2, "0")).join(":");
     let cue = `FILE "${NAME}.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n`;
-    tracks.forEach((t, i) => { const n = t.length / SECTOR; row(at + 300, at + 300 + n); cue += `  TRACK ${String(i + 2).padStart(2, "0")} AUDIO\n    INDEX 00 ${msf(at)}\n    INDEX 01 ${msf(at + GAP)}\n`; at += GAP + n; });
+    tracks.forEach((t, i) => { const n = count(t) / SECTOR; row(at + 300, at + 300 + n); cue += `  TRACK ${String(i + 2).padStart(2, "0")} AUDIO\n    INDEX 00 ${msf(at)}\n    INDEX 01 ${msf(at + GAP)}\n`; at += GAP + n; });
 
     const parts = []; let sum = 0xFFFFFFFF; const add = b => { sum = crc(sum, b); parts.push(new Blob([b])); };
     const pieces = [{ lba: 0, data: start(made.IP, files, end) }, ...files]; let part = new Uint8Array(PART * SECTOR), n = 0, done = 0;
@@ -76,10 +78,10 @@ onmessage = ({ data: made }) => {
       part.set(data.subarray(from, from + 2048), n * SECTOR + 16); seal(part, n * SECTOR, done++);
       if (++n === PART) { add(part); part = new Uint8Array(PART * SECTOR); n = 0; postMessage({ progress: done / at }); }
     };
-    for (const f of pieces) for (let o = 0; o < f.data.length; o += 2048) sector(f.data, o);
+    for (const f of pieces) { const data = await read(f.data); for (let o = 0; o < data.length; o += 2048) sector(data, o); }
     const none = new Uint8Array(0); while (done < end) sector(none, 0);
     if (n) add(part.subarray(0, n * SECTOR));
-    for (const t of tracks) { add(new Uint8Array(GAP * SECTOR)); add(t); }
+    for (const t of tracks) { add(new Uint8Array(GAP * SECTOR)); add(await read(t)); }
     const bin = new Blob(parts, { type: "application/octet-stream" }), cueBytes = text(cue), cueBlob = new Blob([cueBytes]);
     postMessage({ bin, cue: cueBlob, zip: zip([{ name: `${NAME}.bin`, blob: bin, sum: ~sum >>> 0 }, { name: `${NAME}.cue`, blob: cueBlob, sum: ~crc(0xFFFFFFFF, cueBytes) >>> 0 }]) });
   } catch (e) { postMessage({ error: String(e && e.message || e) }); }

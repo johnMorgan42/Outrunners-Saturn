@@ -20,7 +20,8 @@ three games.
 **[Open the disc builder](https://johnmorgan42.github.io/Outrunners-Saturn/)**, choose your three game files, and download the disc a few minutes later. Everything happens
 inside your browser. Your files are not uploaded anywhere.
 
-It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `Outrunners 1.2.cue` and `Outrunners 1.2.bin`. Unpack them into a folder of their own and
+It needs a computer with an up-to-date browser and about 8 GB of memory. If the browser runs out of memory, close other tabs and programs, tick "Use less memory" and build again:
+it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.2.cue` and `Outrunners 1.2.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
 For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.2/Outrunners 1.2.cue`. A Saroo does not look in folders inside it.
@@ -66,6 +67,7 @@ Keep left or right at a fork to choose the road.
 - The Japan Mega Drive version plays the same songs as the USA one. All nine come out equally long.
   A disc made on the web page from the Japan arcade set, the Japan Mega Drive version and the Europe 32X version started in Yabause, with the same pictures, courses and cars as from the World and USA versions.
 - The web page has built the whole OUTRUN45 disc in Chromium on Linux. That took 5 to 7 minutes with four processor cores. Firefox, Safari and Edge have not been tried.
+- While it builds, Chromium takes up to about 4 GB of memory for four things at once. With "Use less memory" ticked it takes up to about 1.7 GB and 22 minutes. Both discs were the same to the byte as one from the page before that, which took about 6 GB.
 - Its disc was compared with the original OUTRUN45. The program, courses and cars are the same to the byte. The sound is recorded afresh on a slightly different copy
   of the arcade's sound board: the songs have the same length to a tenth of a second and the same loudness to about half a decibel, but are not identical. A few colours of the world map
   are numbered in another order. The disc started in Yabause and ran through the title and the demo race.

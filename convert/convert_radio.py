@@ -7,6 +7,7 @@ With "times" it reads the finished songs and writes remarks.bin, when the game m
 import os, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
+from pack import level, pack, sounding
 REC, OUT = sys.argv[1:3]
 HZ = 44100
 CODES = "E1 E2 E3 E4 E5 E6 E7 E8 E9 EA EC ED EF F0 F1 F2 F3 F4".split()
@@ -20,7 +21,7 @@ def read(name):                                     # the recording clips on lou
 
 def start(name, x):
     t = next(float(p[1]) for p in map(str.split, open(f"{REC}/{name}.log")) if len(p) == 5 and p[3] == "idx")
-    x = x[int(t * HZ):]; return x[max(0, np.nonzero(np.abs(x) > .004)[0][0] - 200):]
+    x = x[int(t * HZ):]; return x[max(0, sounding(x)[0] - 200):]
 
 def remark(code):
     t = [(float(p[1]), p[2]) for p in map(str.split, open(f"{REC}/v4.log")) if len(p) == 5 and p[3] == "idx"]
@@ -85,16 +86,8 @@ def song(arg):
         secs, begin = ROUNDS[name]; L, ok = round_of(x, secs); at = begin * HZ if begin > 2 else 0
         n = at + L * max(1, -(-(130 * HZ - at) // L)); n = min(n, len(x)); out = x[:n].copy()
         note = "%d remarks, " % talk(out, i) + "round %.3f s from %d s on, alike %.2f" % (L / HZ, begin, ok)
-    out *= min(.17 / out.std(), 1.1 / np.percentile(np.abs(out), 99.99)); k = int(.03 * HZ); out[-k:] *= np.linspace(1, 0, k)
-    n = -(-len(out) // 1984) * 1984; out = np.interp(np.arange(n) * (len(out) / n), np.arange(len(out)), out)       # whole sectors, or it would stumble there
-    s = np.clip(np.round(out * 32767), -32768, 32767).astype(np.int32)
-    b = s.reshape(-1, 31, 64)
-    peak = np.abs(b).max(2); shift = np.zeros_like(peak)
-    for q in range(1, 9): shift[peak > (127 << q - 1)] = q
-    y = np.clip((b + (1 << shift >> 1)[..., None]) >> shift[..., None], -128, 127)
-    head = np.zeros((len(b), 64), "u1"); head[:, :31] = shift
-    np.concatenate([head, y.astype("i1").view("u1").reshape(len(b), -1)], 1).tofile(f"{OUT}/SONG{i:02d}.PCM")
-    return f"song {i} {name}: {len(s) / HZ:.1f} s, {note}, peak {np.abs(s).max()}"
+    del x; level(out); k = int(.03 * HZ); out[-k:] *= np.linspace(1, 0, k); n, top = pack(out, f"{OUT}/SONG{i:02d}.PCM")
+    return f"song {i} {name}: {n / HZ:.1f} s, {note}, peak {top}"
 
 if __name__ == "__main__":
     size = {"86": 33723, "88": 114520, "8a": 82290, "8c": 89000}

@@ -5,14 +5,10 @@ usage: convert_songs.py OUTDIR [NUMBER...]        (after convert_music.py: TRACK
 then the samples as signed bytes, to be shifted up by it."""
 import sys
 import numpy as np
+from pack import PART, sectors
 OUT = sys.argv[1]
 for n in map(int, sys.argv[2:] or range(11)):
-    x = np.fromfile(f"{OUT}/TRACK{n + 2:02d}.RAW", "<i2")[::2].astype(np.int32)
-    b = np.pad(x, (0, -len(x) % (31 * 64))).reshape(-1, 31, 64)
-    peak = np.abs(b).max(2); shift = np.zeros_like(peak)
-    for s in range(1, 9): shift[peak > (127 << s - 1)] = s
-    y = np.clip((b + (1 << shift >> 1)[..., None]) >> shift[..., None], -128, 127)
-    err = b - (y << shift[..., None])
-    head = np.zeros((len(b), 64), "u1"); head[:, :31] = shift
-    np.concatenate([head, y.astype("i1").view("u1").reshape(len(b), -1)], 1).tofile(f"{OUT}/SONG{n:02d}.PCM")
-    print("song", n, "sectors", len(b), "noise %.0f dB below the music" % (10 * np.log10((b.astype(float) ** 2).sum() / (err.astype(float) ** 2).sum())))
+    count = 0
+    with open(f"{OUT}/TRACK{n + 2:02d}.RAW", "rb") as f, open(f"{OUT}/SONG{n:02d}.PCM", "wb") as to:
+        while len(x := np.frombuffer(f.read(PART * 4), "<i2")[::2]): s = sectors(np.pad(x.astype(np.int32), (0, -len(x) % 1984))); to.write(s.tobytes()); count += len(s)
+    print("song", n, "sectors", count)

@@ -1,9 +1,8 @@
-// One of the page's workers: Python with the converters, and the two sound recorders. It does one job at a time.
-importScripts("pyodide/pyodide.js", "lib/arcade.js", "lib/mega.js");
-let py, runner, arcade, chips, remarks;
-const locateFile = f => new URL("lib/" + f, location.href).href;
+// One of the page's workers: Python with the converters, and sound.js to record with. It does one job at a time.
+importScripts("pyodide/pyodide.js");
+let py, runner, chips, remarks;
 const PYTHON = {
-  "": ["build"], convert: ["convert", "boot", "crew", "engine", "formula", "jingle", "ninth", "pit", "portrait", "small",
+  "": ["build"], convert: ["convert", "boot", "crew", "engine", "formula", "jingle", "ninth", "pack", "pit", "portrait", "small",
     ..."arrow board car close demo formula hud idle lap load map mega music name number party radio ring show sign songs sound ticker title tunes two voices".split(" ").map(n => "convert_" + n)],
   tools: ["extract_orunners", "from_rom", "games", "make_ref", "render_world", "versions"], record: ["record", "record_mega"],
 };
@@ -23,24 +22,22 @@ async function start() {
 }
 
 // ---- sound
+let recorder;                                               // sound.js, for as long as a job needs it
+function record(what) {
+  recorder ??= new Worker("sound.js");
+  return new Promise((yes, no) => { recorder.onmessage = ({ data }) => data.error === undefined ? yes(data.sound) : no(Error(data.error)); recorder.onerror = e => no(Error(e.message || "a part of the page stopped, perhaps for lack of memory")); recorder.postMessage(what); });
+}
+function recorded() { recorder?.terminate(); recorder = undefined; }
+
 async function recordArcade(name) {
-  if (!chips) {
-    arcade = await Arcade({ locateFile }); runner.board();
-    const put = b => { const p = arcade._malloc(b.length); arcade.HEAPU8.set(b, p); return p; };
-    chips = [put(py.FS.readFile("/work/program.rom")), put(py.FS.readFile("/work/samples.rom"))];
-  }
+  if (!chips) { runner.board(); chips = { program: py.FS.readFile("/work/program.rom"), samples: py.FS.readFile("/work/samples.rom") }; }
   const [codes, gap, way, engine, both] = JSON.parse(runner.sound(name));
   if (name === "v4" && remarks) return py.FS.writeFile("/work/rec/v4.f32", remarks);       // every radio song needs this one
-  const n = arcade.lengthBytesUTF8(codes) + 1, text = arcade._malloc(n), length = arcade._malloc(4); arcade.stringToUTF8(codes, text, n);
-  const p = arcade._record(...chips, text, gap, way, engine, both, length), size = new Int32Array(arcade.HEAPU8.buffer, length, 1)[0] * 4;
-  py.FS.writeFile(`/work/rec/${name}${both ? ".middle" : ""}.f32`, arcade.HEAPU8.subarray(p, p + size)); if (name === "v4") remarks = arcade.HEAPU8.slice(p, p + size); [p, text, length].forEach(x => arcade._free(x));
+  const sound = await record({ ...chips, codes, gap, way, engine, both });
+  py.FS.writeFile(`/work/rec/${name}${both ? ".middle" : ""}.f32`, sound); if (name === "v4") remarks = sound;
 }
 
-async function recordMega(name) {
-  const m = await Mega({ locateFile, preRun: [M => { M.ENV.genesis_plus_gx_ym2612 = "mame (enhanced ym3438)"; }], print() {}, printErr() {} });
-  m.FS.writeFile("rom.bin", py.FS.readFile("/work/mega.bin")); m.FS.writeFile("script.txt", runner.mega_script(name));
-  m._go(); py.FS.writeFile("/out.wav", m.FS.readFile("out.wav")); runner.mega_done(name);
-}
+async function recordMega(name) { py.FS.writeFile("/out.wav", await record({ rom: py.FS.readFile("/work/mega.bin"), script: runner.mega_script(name) })); runner.mega_done(name); recorded(); }
 
 // ---- jobs
 const actions = {
@@ -60,11 +57,12 @@ const actions = {
     runner.clear();
     for (const [n, b] of Object.entries(files)) py.FS.writeFile("/work/gen/" + n, b);
     for (const n of a) await recordArcade(n);
+    recorded();
     for (const n of mega) await recordMega(n);
     for (const line of run) runner.run(line);
     if (sizes) runner.remarks(JSON.stringify(sizes));
     if (program) runner.program();
-    const made = {}; for (const n of runner.collect(out).toJs()) made[n] = py.FS.readFile("/work/gen/" + n);
+    const made = {}; for (const n of runner.collect(out).toJs()) { const b = py.FS.readFile("/work/gen/" + n); made[n] = /\.(PCM|RAW)$/.test(n) ? new Blob([b]) : b; }       // the browser can put a Blob on the disk
     runner.clear(); return made;
   },
 };
@@ -72,6 +70,6 @@ let queue = Promise.resolve();
 onmessage = ({ data: { id, action, args } }) => {
   queue = queue.then(async () => {
     try { const value = (await actions[action](args || {})) ?? null; postMessage({ id, value }); }
-    catch (e) { postMessage({ id, error: String(e && e.message || e) }); }
+    catch (e) { recorded(); postMessage({ id, error: String(e && e.message || e) }); }
   });
 };
