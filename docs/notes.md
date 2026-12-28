@@ -222,7 +222,10 @@ New in OUTRUN39
   There is no real console BIOS here, so it is not proven on one. The skid is back at its full volume: it was not the cause.
 - Voice 12 is the announcer's welcome at the car selection. The arcade plays its voices from the sample bank of the music loaded last, and the recording
   was made with the wrong one. Four of the radio presenter's lines and the second half of his lines about the cars had the same mistake. All were recorded
-  again (rec w1 to w4 in record/voices.sh). The 28 single-shot effects were compared with new recordings made after a race song, and are right.
+  again (rec w1 to w4 in record/voices.sh). The 28 single-shot effects were compared with new recordings made after a race song, and are right,
+  but for three (see the next line).
+- Sounds 30, 32 and 36 of the sound test (arcade 0x44, 0x45 and 0x48, one each in the finish scenes of Mad Power, Smooth Operator and Bad Boy) had that mistake too. Their samples
+  0xB8, 0xB9 and 0xBC lie in the bank that music sets. At the finish the arcade plays music 0x10 first, which sets bank 4; a race song leaves 2, 3 or 5. Job fx5 in record.py plays 0x10 before them.
 - The Road Monster's smoke and dust are 7 lines lower (3 in split screen).
 
 New in OUTRUN38
