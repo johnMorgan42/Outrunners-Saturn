@@ -6,32 +6,34 @@ import sys, wave
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 HZ = 44100
-# number in the sound test, name in the port, round in seconds as found by round_of (0: it ends by itself)
-SONGS = [(10, "MEGA DRIVER"), (34, "TRAVEL SEAWARD"), (31, "DREAM FLYING"), (33, "MEGA DRIVE TITLE"), (35, "MEGA DRIVE CAR SELECT"),
-         (37, "MEGA DRIVE MODE SELECT"), (39, "MEGA DRIVE FINISH"), (40, "MEGA DRIVE STAFF ROLL"), (38, "BEGINNER START")]
+# number in the sound test, name in the port, seconds until it starts again as round_of found them in the USA version's recordings (0: it ends by itself).
+# Knowing this, every recording gives the same length: MEGA DRIVER sounds as much alike after 166.8 s. By the game's sound driver, MEGA DRIVER has 13.9 s
+# before its round and then rounds of 27.8 s, STAFF ROLL 14.9 s and rounds of 99.3 s, so 152.9 and 213.5 s are where a round ends.
+SONGS = [(10, "MEGA DRIVER", 152.93), (34, "TRAVEL SEAWARD", 154.18), (31, "DREAM FLYING", 33.71), (33, "MEGA DRIVE TITLE", 79.25), (35, "MEGA DRIVE CAR SELECT", 136.71),
+         (37, "MEGA DRIVE MODE SELECT", 47.43), (39, "MEGA DRIVE FINISH", 273.42), (40, "MEGA DRIVE STAFF ROLL", 213.49), (38, "BEGINNER START", 0)]
 
 def spectra(x, hop=441):                            # one line per 10 ms
     edge = np.unique(np.geomspace(3, 900, 41).astype(int)); n = (len(x) - 2048) // hop + 1; win = np.hanning(2048); at = np.arange(2048)
     e = np.concatenate([np.add.reduceat(np.abs(np.fft.rfft(x[np.arange(i, min(i + 2000, n))[:, None] * hop + at] * win)), edge, 1)[:, :-1] for i in range(0, n, 2000)])
     e = np.diff(np.log1p(e * 60), axis=0); return e - e.mean(0)
 
-def round_of(x):
-    """Length of a round in samples, to about a millisecond, and how alike two rounds are."""
+def round_of(x, about):
+    """Length of a round of about so many seconds in samples, to about a millisecond, and how alike two rounds are."""
     e = spectra(x); n = len(e); f = np.fft.rfft(e, 2 * n, axis=0); ac = np.fft.irfft((f * f.conj()).sum(1), 2 * n)[:n]
     c = np.concatenate([[0], np.cumsum((e ** 2).sum(1))]); k = np.arange(n); r = ac / np.sqrt(np.maximum(c[n - k] * (c[n] - c[k]), 1))
-    r[:1500] = 0; r[n - 6000:] = 0; best = int(r.argmax()) * 441; found = []
+    near = round(about * 100); r[:near - 3] = 0; r[near + 4:] = 0; best = int(r.argmax()) * 441; found = []
     for at in range(10 * HZ, len(x) - best - 8 * HZ, 10 * HZ):          # both rounds in steps of 1 ms
         a, b = spectra(x[at:at + 4 * HZ], 44), spectra(x[at + best - 1100:at + best - 1100 + 4 * HZ + 2200], 44)
         q = [(a * b[j:j + len(a)]).sum() for j in range(len(b) - len(a) + 1)]; found.append(int(np.argmax(q)) * 44 - 1100)
     return best + int(np.median(found)), float(r.max()), [int(v / 44.1) for v in found]
 
 def song(arg):
-    i, (code, name) = arg; w = wave.open(f"{sys.argv[1]}/{code:02d}.wav"); assert w.getframerate() == HZ
+    i, (code, name, about) = arg; w = wave.open(f"{sys.argv[1]}/{code:02d}.wav"); assert w.getframerate() == HZ
     x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2).mean(1) / 32768; x -= x.mean()
     on = np.nonzero(np.abs(x) > .004)[0]; x = x[max(0, on[0] - 200):on[-1] + 1]
-    if len(x) < 30 * HZ: out = x; note = "plays once"
+    if not about: out = x; note = "plays once"
     else:
-        L, ok, spread = round_of(x.astype("f4")); n = L * -(-120 * HZ // L); assert n <= len(x), (name, L / HZ)
+        L, ok, spread = round_of(x.astype("f4"), about); n = L * -(-120 * HZ // L); assert n <= len(x), (name, L / HZ)
         out = x[:n].copy(); note = "round %.3f s, %d of them, alike %.2f, ms %s" % (L / HZ, n // L, ok, spread)
     out *= min(.17 / out.std(), 1.1 / np.percentile(np.abs(out), 99.99)); k = int(.03 * HZ); out[-k:] *= np.linspace(1, 0, k)
     n = -(-len(out) // 1984) * 1984; out = np.interp(np.arange(n) * (len(out) / n), np.arange(len(out)), out)       # whole sectors, or it would stumble there
