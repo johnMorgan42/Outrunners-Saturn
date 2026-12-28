@@ -15,7 +15,8 @@ SETS = {"orunners": {0x84F5AD92: "epr-15620.ic37", 0xD98B765A: "epr-15621.ic40"}
         "orunnersj": {0xFB550545: "epr-15616.ic37", 0x6BB741E0: "epr-15617.ic40"}}
 REGIONS = {"orunners": "World", "orunnersu": "US", "orunnersj": "Japan"}
 ROMS = COMMON | {c: n for s in SETS.values() for c, n in s.items()}
-MEGA, RACING = "5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2", "18dfdeb50780c2623e60a6587d7ed701a1cf81f1"       # the USA versions
+MEGA = {"5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2": "USA", "4225162ed3cf51e16bfe800ae74a9b026f5dee56": "Japan"}      # in both the sound test is reached with the same buttons
+RACING = "18dfdeb50780c2623e60a6587d7ed701a1cf81f1"       # the USA version
 RACING_EUROPE = "bb26ddde26cd07191d872e8a76a170ca3326f781"
 HALVES = 0x99E83BE0, 0xAA2F8743                             # Virtua Racing Deluxe from Europe, as MAME has it: two chips
 MOST = 40 << 20
@@ -103,14 +104,15 @@ def find(files, work):
         if rom is None: known.append((outer, name, c)); continue
         text = describe(rom); title = re.sub(r"[^A-Z]", "", (rom[0x120:0x150] + rom[0x150:0x180]).decode("latin1").upper()); is_32x = b"32X" in rom[0x100:0x110]
         if "OUTRUNNERS" in title and not is_32x:
-            if hashlib.sha1(rom[:0x200000]).hexdigest() == MEGA: found["mega"], which["mega"] = write(f"{work}/mega.bin", rom[:0x200000]), "USA"
-            else: wrong.append(f"{label} is OutRunners for the Mega Drive ({text}), but not a version this can use yet, or a changed copy. The USA version works. Check sum of the file: {c:08X}.")
+            version = MEGA.get(hashlib.sha1(rom[:0x200000]).hexdigest())
+            if version: found["mega"], which["mega"] = write(f"{work}/mega.bin", rom[:0x200000]), version
+            else: wrong.append(f"{label} is OutRunners for the Mega Drive ({text}), but a changed or damaged copy. The USA and Japan versions work. Check sum of the file: {c:08X}.")
         elif "VRDX" in title or "VIRTUARACINGDELUXE" in title or is_32x and "VIRTUARACING" in title:
             if hashlib.sha1(rom[:0x300000]).hexdigest() == RACING: found["racing"], which["racing"] = write(f"{work}/racing.bin", rom[:0x300000]), "USA"
             elif "racing" not in found:
                 other = versions.racing(rom, np.load(versions.DATA))
                 if other: found["racing"], which["racing"] = write(f"{work}/racing.bin", other), "Europe" if hashlib.sha1(rom[:0x300000]).hexdigest() == RACING_EUROPE else "another"
-                else: wrong.append(f"{label} is Virtua Racing Deluxe ({text}), but the car's data is not in it as expected. The USA version works. Check sum of the file: {c:08X}.")
+                else: wrong.append(f"{label} is Virtua Racing Deluxe ({text}), but the car's data is not in it as expected. The USA and Europe versions work. Check sum of the file: {c:08X}.")
         elif "VIRTUARACING" in title: wrong.append(f"{label} is Virtua Racing for the Mega Drive. This needs Virtua Racing Deluxe for the 32X.")
         else: wrong.append(f"{label} is another game: {text}.")
     if any(c in ROMS for c in parts):

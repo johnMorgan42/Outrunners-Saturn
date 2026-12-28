@@ -32,7 +32,7 @@ Your own copies of three games. File names do not matter: the builder looks at w
 | Game | What it is used for | Which one |
 |---|---|---|
 | OutRunners, arcade | nearly everything | World, US or Japan: MAME's sets `orunners`, `orunnersu`, `orunnersj` |
-| OutRunners, Mega Drive / Genesis | nine songs and a jingle | USA, SHA-1 `5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2` |
+| OutRunners, Mega Drive / Genesis | nine songs and a jingle | USA, SHA-1 `5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2`, or Japan, SHA-1 `4225162ed3cf51e16bfe800ae74a9b026f5dee56` |
 | Virtua Racing Deluxe, 32X | the Virtua Formula car | USA, SHA-1 `18dfdeb50780c2623e60a6587d7ed701a1cf81f1`, or Europe, SHA-1 `bb26ddde26cd07191d872e8a76a170ca3326f781`. The Japan version works if the car's data is the same in it, which has not been tried |
 
 A split MAME set for the US or Japan holds only two files: add `orunners.zip` as well. Cartridges may also be `.smd` files, byte-swapped or padded. 7z and RAR files have to be unpacked first.
@@ -63,6 +63,8 @@ Keep left or right at a fork to choose the road.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
 - Link play has only been tried with two emulators joined together, never with a real cable. There the other player sees the yellow car in place of Virtua Formula.
 - The US and Japan arcade sets give the same pictures, courses and cars as the World set, to the byte, and record the same sounds. A disc made on the web page from the Japan set started in Yabause.
+- The Japan Mega Drive version plays the same songs as the USA one. One of them, MEGA DRIVER, comes out 14 seconds longer, because the converter hears its repeat in another place.
+  A disc made on the web page from the Japan arcade set, the Japan Mega Drive version and the Europe 32X version started in Yabause, with the same pictures, courses and cars as from the World and USA versions.
 - The web page has built the whole OUTRUN45 disc in Chromium on Linux. That took 5 to 7 minutes with four processor cores. Firefox, Safari and Edge have not been tried.
 - Its disc was compared with the original OUTRUN45. The program, courses and cars are the same to the byte. The sound is recorded afresh on a slightly different copy
   of the arcade's sound board: the songs have the same length to a tenth of a second and the same loudness to about half a decibel, but are not identical. A few colours of the world map
