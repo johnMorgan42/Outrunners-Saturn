@@ -20,10 +20,10 @@ three games.
 **[Open the disc builder](https://johnmorgan42.github.io/Outrunners-Saturn/)**, choose your three game files, and download the disc a few minutes later. Everything happens
 inside your browser. Your files are not uploaded anywhere.
 
-It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `Outrunners 1.1.cue` and `Outrunners 1.1.bin`. Unpack them into a folder of their own and
+It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `Outrunners 1.2.cue` and `Outrunners 1.2.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
-For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.1/Outrunners 1.1.cue`. A Saroo does not look in folders inside it.
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.2/Outrunners 1.2.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 
@@ -31,15 +31,17 @@ Your own copies of three games. File names do not matter: the builder looks at w
 
 | Game | What it is used for | Which one |
 |---|---|---|
-| OutRunners, arcade | nearly everything | MAME's set `orunners` (`orunners.zip`) |
-| OutRunners, Mega Drive / Genesis | nine songs and a jingle | SHA-1 `5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2` |
-| Virtua Racing Deluxe, 32X | the Virtua Formula car | SHA-1 `18dfdeb50780c2623e60a6587d7ed701a1cf81f1` |
+| OutRunners, arcade | nearly everything | World, US or Japan: MAME's sets `orunners`, `orunnersu`, `orunnersj` |
+| OutRunners, Mega Drive / Genesis | nine songs and a jingle | USA, SHA-1 `5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2`, or Japan, SHA-1 `4225162ed3cf51e16bfe800ae74a9b026f5dee56` |
+| Virtua Racing Deluxe, 32X | the Virtua Formula car | USA, SHA-1 `18dfdeb50780c2623e60a6587d7ed701a1cf81f1`, or Europe, SHA-1 `bb26ddde26cd07191d872e8a76a170ca3326f781`. The Japan version works if the car's data is the same in it, which has not been tried |
 
-Please do not ask for them here.
+A split MAME set for the US or Japan holds only two files: add `orunners.zip` as well. Cartridges may also be `.smd` files, byte-swapped or padded. 7z and RAR files have to be unpacked first.
+
+If a file is not accepted, the builder says what it found in it. Please copy that text into an issue. Please do not ask for the games here.
 
 ## Playing
 
-Start or A on the title screen, left and right to pick a car and a gearbox. The options have the course, the clock, the song, the players and a sound test.
+Start or A on the title screen, up and down to choose Single Player, Split Screen or Link Play, then left and right to pick a car and a gearbox. The options after that have the course, the clock (Easy, Medium or Arcade), the song, 60 or 30 pictures a second and a sound test.
 
 | In a race | |
 |---|---|
@@ -57,8 +59,12 @@ Keep left or right at a fork to choose the road.
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.1, the version this builds (OUTRUN47 while it was being made), gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
-- Link play has only been tried with two emulators joined together, on an earlier disc. There the other player sees the yellow car in place of Virtua Formula.
+- Outrunners 1.2, the version this builds, shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
+- Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
+- Link play has only been tried with two emulators joined together, never with a real cable. There the other player sees the yellow car in place of Virtua Formula.
+- The US and Japan arcade sets give the same pictures, courses and cars as the World set, to the byte, and record the same sounds. A disc made on the web page from the Japan set started in Yabause.
+- The Japan Mega Drive version plays the same songs as the USA one. All nine come out equally long.
+  A disc made on the web page from the Japan arcade set, the Japan Mega Drive version and the Europe 32X version started in Yabause, with the same pictures, courses and cars as from the World and USA versions.
 - The web page has built the whole OUTRUN45 disc in Chromium on Linux. That took 5 to 7 minutes with four processor cores. Firefox, Safari and Edge have not been tried.
 - Its disc was compared with the original OUTRUN45. The program, courses and cars are the same to the byte. The sound is recorded afresh on a slightly different copy
   of the arcade's sound board: the songs have the same length to a tenth of a second and the same loudness to about half a decibel, but are not identical. A few colours of the world map

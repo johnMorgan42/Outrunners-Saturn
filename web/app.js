@@ -26,15 +26,14 @@ async function look(list) {
   if (!list.length || busy) return;
   note("Looking at your files…"); first ??= new Helper();
   try { await first.ready; } catch (e) { first = undefined; throw e; }
+  const big = list.filter(f => f.size >= 64e6).map(f => `${f.name} is too big to be one of the games. Please choose the files of the three games themselves.`);
   for (const f of list) if (f.size < 64e6) kept.push([f.name, new Uint8Array(await f.arrayBuffer())]);
-  const { found, games: got } = await first.ask("have", { files: kept }); const before = Object.keys(games).length;
-  Object.assign(games, got); if (Object.keys(got).length) kept.length = 0;
-  for (const n of Object.keys(games)) document.querySelector(`[data-game=${NAMES[n]}]`).classList.add("found");
+  const { which, wrong, keep, games: got } = await first.ask("have", { files: kept });
+  Object.assign(games, got); kept.splice(0, Infinity, ...keep.map(i => kept[i]));
+  for (const n of Object.keys(got)) { const row = document.querySelector(`[data-game=${NAMES[n]}]`); row.classList.add("found"); row.querySelector("small").textContent = `Found: ${which[NAMES[n]]} version`; }
   const missing = 3 - Object.keys(games).length; $("build").disabled = missing > 0;
-  if (!missing) note("All three games are here. You can build the disc now.");
-  else if (found.startsWith("!")) note(found.slice(1), true);
-  else if (Object.keys(games).length === before) { kept.length = 0; note(`${list.map(f => f.name).join(", ")}: not one of the games, or another version of it.`, true); }
-  else note(missing === 1 ? "One more to go." : "Two more to go.");
+  const next = !missing ? "All three games are here. You can build the disc now." : missing === 1 ? "One more to go." : missing === 2 ? "Two more to go." : "";
+  note([...big, ...wrong, next].filter(Boolean).join("\n"), big.length + wrong.length > 0 && missing > 0);
 }
 $("files").onchange = e => { add(e.target.files); e.target.value = ""; };
 addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
@@ -92,7 +91,7 @@ $("build").onclick = async () => {
   const clock = setInterval(show, 1000), progress = (a, t) => { at = a; if (t) text = `Making ${t}`; show(); }; show();
   try {
     const disc = await makeDisc(await makeFiles(progress), progress), link = (id, blob, name) => { $(id).href = URL.createObjectURL(blob); $(id).download = name; };
-    link("zip", disc.zip, "Outrunners 1.1.zip"); link("bin", disc.bin, "Outrunners 1.1.bin"); link("cue", disc.cue, "Outrunners 1.1.cue"); $("ready").hidden = false; $("ready").scrollIntoView({ block: "nearest" });
+    link("zip", disc.zip, "Outrunners 1.2.zip"); link("bin", disc.bin, "Outrunners 1.2.bin"); link("cue", disc.cue, "Outrunners 1.2.cue"); $("ready").hidden = false; $("ready").scrollIntoView({ block: "nearest" });
   } catch (e) {
     console.error(e); $("build").hidden = false; const s = e.message;
     note((/memory|allocation|RangeError/i.test(s) ? "Your browser ran out of memory. Close other tabs and programs and try again.\n" : "Sorry, the disc could not be built. You can try again, or report this on GitHub:\n") + (s.length > 700 ? s.slice(0, 200) + " … " + s.slice(-450) : s), true);

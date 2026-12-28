@@ -1,8 +1,9 @@
+BACK=tonumber(os.getenv("BACK") or 0)
 MINE=false
 local m=manager.machine
 local cpu=m.devices[":mainpcb:maincpu"] local mm=cpu.spaces["program"]
-TAP=mm:install_write_tap(0x208800,0x208803,"q",function(o,d,mk) if not MINE and mk==0xff00 and cpu.state["PC"].value==0x11ef0 then return mm:read_u8(0x208801)*256 end end)
-TAP2=mm:install_write_tap(0x700700,0x700703,"r",function(o,d,mk) local pc=cpu.state["PC"].value if pc<0x13000 then print(string.format("D %x %x pc %x",d,mk,pc)) return 0 end end)
+TAP=mm:install_write_tap(0x208800,0x208803,"q",function(o,d,mk) if not MINE and mk==0xff00 and cpu.state["PC"].value==0x11ef0+BACK then return mm:read_u8(0x208801)*256 end end)
+TAP2=mm:install_write_tap(0x700700,0x700703,"r",function(o,d,mk) local pc=cpu.state["PC"].value if pc<0x13000+BACK then print(string.format("D %x %x pc %x",d,mk,pc)) return 0 end end)
 local n=0
 local codes={} for c in os.getenv("CODES"):gmatch("%x+") do codes[#codes+1]=tonumber(c,16) end
 local gap=tonumber(os.getenv("GAP")) local start=900

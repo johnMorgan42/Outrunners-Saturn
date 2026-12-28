@@ -5,7 +5,7 @@ const locateFile = f => new URL("lib/" + f, location.href).href;
 const PYTHON = {
   "": ["build"], convert: ["convert", "boot", "crew", "engine", "formula", "jingle", "ninth", "pit", "portrait", "small",
     ..."arrow board car close demo formula hud idle lap load map mega music name number party radio ring show sign songs sound ticker title tunes two voices".split(" ").map(n => "convert_" + n)],
-  tools: ["extract_orunners", "from_rom", "make_ref", "render_world"], record: ["record", "record_mega"],
+  tools: ["extract_orunners", "from_rom", "games", "make_ref", "render_world", "versions"], record: ["record", "record_mega"],
 };
 const bytes = async url => { const r = await fetch(url); if (!r.ok) throw Error(`${url} could not be loaded (${r.status})`); return new Uint8Array(await r.arrayBuffer()); };
 
@@ -16,7 +16,7 @@ async function start() {
   for (const d of ["/repo", "/repo/data", "/program", "/blobs", "/work", "/work/gen", "/work/rec"]) FS.mkdirTree(d);
   const all = [];
   for (const [dir, names] of Object.entries(PYTHON)) { FS.mkdirTree("/repo/" + dir); for (const n of names) all.push(put(`../${dir ? dir + "/" : ""}${n}.py`, `/repo/${dir}/${n}.py`)); }
-  for (const n of ["arcade.npz", "measured.npz", "sway.json"]) all.push(put("../data/" + n, "/repo/data/" + n));
+  for (const n of ["arcade.npz", "measured.npz", "sway.json", "versions.npz"]) all.push(put("../data/" + n, "/repo/data/" + n));
   for (const n of ["0.BIN", "1.BIN", "places.json"]) all.push(put("program/" + n, "/program/" + n));
   all.push(put("runner.py", "/repo/runner.py")); await Promise.all(all);
   runner = py.runPython("import sys; sys.path.insert(0, '/repo'); import runner; runner");
@@ -47,9 +47,9 @@ const actions = {
   start,
   have({ files }) {                                         // which games these are
     const paths = files.map(([name, data], i) => { const p = `/work/in${i}`; py.FS.mkdirTree(p); py.FS.writeFile(`${p}/${name.replace(/\//g, "_")}`, data); return `${p}/${name.replace(/\//g, "_")}`; });
-    const found = runner.have(py.toPy(paths)); paths.forEach(p => py.FS.unlink(p));
-    const games = {}; for (const [k, n] of [["arcade", "orunners.zip"], ["mega", "mega.bin"], ["racing", "racing.bin"]]) if (found.split(" ").includes(k)) games[n] = py.FS.readFile("/work/" + n);
-    return { found, games };
+    const { which, wrong, keep } = JSON.parse(runner.have(py.toPy(paths))); paths.forEach(p => py.FS.unlink(p));
+    const games = {}; for (const [k, n] of [["arcade", "orunners.zip"], ["mega", "mega.bin"], ["racing", "racing.bin"]]) if (which[k]) games[n] = py.FS.readFile("/work/" + n);
+    return { which, wrong, keep, games };
   },
   games({ games, blobs }) {
     for (const [n, b] of Object.entries(games)) py.FS.writeFile("/work/" + n, b);

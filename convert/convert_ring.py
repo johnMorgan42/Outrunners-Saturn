@@ -101,10 +101,12 @@ scroll = [steps[s][0][SCROLL] & 1023 for s in range(128)]
 def drift(r, f): return 8
 car = formula.Car(open(CARTRIDGE, "rb").read()); arts9 = {}
 SHARP = lambda n: 1 if n == 24 else .72                  # all but the one that stands still are kept smaller: the title needs 0x29DA0 bytes behind them
+LOW, BIG = 10, 1.2                                      # seen from as low at the front as at the sides, or its long nose rises behind the driver; and a little larger than
+                                                        # its model is beside the arcade's cars, as it is so flat that it looked small among them
 def drawn(r):
     """Its item, for its picture drawn as large as it is ever seen"""
     n = r[PIC] - NINTH; k = largest[n]
-    if n not in arts9: arts9[n] = formula.pose(car, n, focus=formula.FOCUS * k * SHARP(n), fine=8)
+    if n not in arts9: arts9[n] = formula.pose(car, n, tilt=LOW, focus=formula.FOCUS * BIG * k * SHARP(n), fine=8)
     v, dx, dy = arts9[n]; f = r[HE] / k / SHARP(n); r = list(r); r[WI], r[HE] = max(1, round(v.shape[1] * f)), max(1, round(v.shape[0] * f)); return r
 def whole(s):
     l = beach(s); cars = [spot(k, (s - 16 * k) % STEPS / STEPS) for k in range(8)] + [ninth((s - 16 * 8) % STEPS / STEPS)]

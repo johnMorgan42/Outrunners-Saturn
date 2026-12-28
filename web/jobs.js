@@ -9,7 +9,7 @@ export const JOBS = [
   // sound: the long ones first
   ...RADIO.map((c, i) => ({ name: `radio song ${i + 1}`, weight: 30, arcade: ["v4", "M" + c], run: [`convert_radio REC GEN ${c}`], out: `SONG${11 + i}.PCM` })),
   ...MEGA.map((n, i) => ({ name: `Mega Drive song ${i + 1}`, weight: 30, mega: [two(n)], run: [`convert_mega REC/mega GEN ${n}`], out: `SONG${30 + i}.PCM` })),
-  { name: "sound effects and engines", weight: 40, arcade: ["eng0", "eng1", "eng2", "eng3", "eng4", "eng5", "eng6", "eng", "fx", "fx2", "fx3", "fx4"], run: ["convert_sound REC GEN"], out: "SOUND.BIN ENG?.BIN" },
+  { name: "sound effects and engines", weight: 40, arcade: ["eng0", "eng1", "eng2", "eng3", "eng4", "eng5", "eng6", "eng", "fx", "fx2", "fx3", "fx4", "fx5"], run: ["convert_sound REC GEN"], out: "SOUND.BIN ENG?.BIN" },
   { name: "voices", weight: 40, arcade: VOICES, run: ["convert_voices REC GEN"], out: "SAY?.BIN SAYC?.BIN say83.bin" },
   ...SONGS.map((c, i) => ({ name: `song ${i + 1}`, weight: 20, arcade: ["M" + c], run: [`convert_music REC GEN ${i}`, `convert_songs GEN ${i}`], out: `SONG${two(i)}.PCM` })),
   { name: "menu music", weight: 25, arcade: ["M0F", "M0A", "M0B"], run: ["convert_tunes REC GEN"], out: "TRACK1?.RAW" },

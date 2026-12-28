@@ -4,6 +4,106 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Outrunners 1.2
+
+The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
+
+- **Who plays is asked first**: Start on the title opens SINGLE PLAYER, SPLIT SCREEN and LINK PLAY, then comes the car selection. PLAYERS is gone from the options. The last choice is
+  marked, and kept in the save file as before (save.two). B goes back one screen, from the first car to this choice and from there to the title. With split screen player 2 still picks a
+  car after the options, and the link cable still has the courses with forks and 30 pictures a second only.
+  The boards lie over the moving title (mode_draw), so no register of the VDP2 is set differently. Their letters and the two cars come from IDLE.BIN, which is read
+  with the menu for this and copied to 0x1800 in VDP1 memory, between the lists of the menus (192 commands at most) and the pictures of the car selection.
+  Tested in Mednafen: all three choices, going back from everywhere, one race start each in one player and split screen, the call for the other console, the demo race, and the title after a
+  race and after a name entry. Not tested: a real Saturn, a real link cable.
+- **CLOCK has MEDIUM between EASY and ARCADE**: the clock runs at half speed on the roads between stages. The time for each stage is the same in all three. Those roads take 9 to 12 seconds
+  each, so ARCADE loses that, MEDIUM 4.5 to 6 seconds and EASY nothing. In the save file (save.easy) 0 is still ARCADE and 1 EASY, and MEDIUM is 2.
+  With the link cable each console keeps its own clock and its own setting, as before.
+  Tested in Mednafen: the choice both ways round, and a race that drives itself on each of the three with the clock logged at both ends of every linking road; MEDIUM in split screen over the
+  first one. A real Saturn keeps the setting in its backup memory. Not tested: a real link cable.
+- **Name entry: colours change in the blanking**. The evening's next colours (three times a second) were written after the pads had been read, which takes the whole blanking, so
+  they reached colour memory in lines 9 to 11 of the picture (measured in Mednafen). A real Saturn most likely shows stray dots then (no source found for it), which would be the flickering line seen on one; emulators do not
+  show it. menu_press() now writes them while the pads answer, in lines 224 and 225. On a real Saturn the line is gone with this. The map after a race still changes colours inside the picture (map_light).
+- The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
+- The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
+  The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).
+- Mednafen comes close to that with 240/256 more time for each dot and time for the dots that are skipped when a sprite is made smaller. thin_out counts those dots and the lines of a sprite now, and BUDGET is
+  170000. With that setting there are 229 late pictures instead of 308 of 11925, on 8 stages with many.
+- The small TURN THE IGNITION KEY of the records and the car portrait stayed on the title and the player choice if Start came while it was lit. It is wiped now (row 22, in menu).
+- **thin_out also works in split screen**, for 90 pictures after the sprite chip was late: the processor has no time to look at every picture there. Saturn Mode with two cars driving
+  themselves up to the sixth stage, same setting: 12617 of 12889 in time, 97.9%, instead of 12521 (processor late 113 times instead of 40, sprite chip 159 instead of 328).
+- Link play in two Mednafens joined together: the choice in the menu, the connection, a race into the second stage until the time ran out, pause and carrying on from either side, and
+  what is shown when the other player leaves. FPS shows 30, LOCKED there. This was with the build before the change for split screen.
+- Player 2's auto-drive in the second Ocean Tunnel (see OUTRUN48): the car runs into other traffic, as player 1's does there and in other courses. Both drive on afterwards.
+
+# 60 pictures a second (test, on a branch of its own)
+
+Second build, after the first one ran on a real Saturn (Japanese, from a Saroo; all 31 stages of the Saturn Mode, driving itself): 79065 of 81771 pictures were in time, 96.7%.
+The sprite chip was late 2512 times, the processor 253 times. Mednafen alone had promised 99.95%: a real VDP1 needs about 1.5 times as long for its dots. Two settings in a patched
+Mednafen lie on both sides of the console: 180/256 more time for each dot (2.9% late with the first build), or 150/256 more and time for the dots that are skipped when
+a sprite is made smaller (3.9%).
+
+- **FPS in the options**: 60, or 30 LOCKED, which draws as OUTRUN47 does. Kept with the other options (bit 1 of save.pad). Link play is always at 30.
+- **The swap may come late** (swap_fast): the buffers swap at the end of the blanking, so the sprite chip has until shortly before that, about 2 ms more. The next list (send_picture) and
+  the tables for the lines wait in places of their own in video memory, so nothing has to be copied in the blanking.
+- **The blanking clears** the upper 160 lines of the buffer if the sprite chip is done before it. The list then clears only the rest.
+- **thin_out**: if a picture has more dots than the chip can do in time (BUDGET), every other one of a row of cliffs or trees is left out, but only where the one before and the one
+  behind cover nearly all of it. Only at 60, and not in split screen.
+- **Pause counts the whole race** now and no longer starts again at each pause. Under the totals are the four stages with the most late pictures.
+- What lies behind the sprite lists (.far) begins at 0x060D8000 now, 16 KB more.
+
+| Late pictures in Mednafen | first build | second build |
+|---|---|---|
+| Harsher setting, start of each of the 31 stages | 3.9% (3600 fields each) | 0.19% (3000 fields each) |
+| Milder setting, Saturn Mode up to stage 29 | not tried | 55 of 75074, 16 of them from a mistake at the start that is gone now |
+| Milder setting, split screen, up to the third stage | not tried | 17 of 9039 |
+
+Not tried: this build on a real Saturn, link play.
+
+## The first build
+
+New since OUTRUN47:
+
+- **60 pictures a second in a race**, in one player, in split screen and in the demo races. Link play stays at 30: it could not be tried here.
+- **The game itself still counts 30 steps a second**, so speeds, clock, traffic and every timing measured from the arcade stay as they were. Every other picture shows the cars,
+  traffic, moving figures and the view halfway between the last two steps (keep_places, halfway in src/main.c). `due` in game() counts the fields that the game is behind. If a picture
+  is late, the next one catches up, so the game does not run slower. Animations, sprite colours and the text on the screen still change 30 times a second.
+- **Where the time came from**: the pads are asked in one field and read in the next (pad_ask, pad_take: 2.3 ms of waiting saved), and the music is copied in the fields without a step.
+  The second SH-2 and extra memory are not used.
+- **Pause shows how it went** since the last pause (the whole race in the second build): pictures shown of those there was time for, then how often the processor (CPU) or the sprite chip (VDP1) was late.
+- game_step and what it calls are compiled for size, to make room (no longer in the second build).
+
+Measured in Mednafen 1.29 with its full cache emulation: the car driving itself among seven rivals, about 35 seconds from the start of each of the 31 stages. The numbers are the lowest and highest stage.
+
+| | OUTRUN47 | this |
+|---|---|---|
+| Time for one picture | 33.4 ms | 16.7 ms |
+| Processor, middle | 9.3 to 12.0 ms | 6.6 to 9.5 ms |
+| Processor, 95 in 100 are below | 14.2 to 17.1 ms | 10.0 to 13.0 ms |
+| Sprite chip, 95 in 100 are below | 5.2 to 11.5 ms | 5.1 to 11.5 ms |
+| Late pictures | none | 32 of 64871 |
+
+- 21 of the 32 are the sprite chip's, in Japan (stages 11 and 23). A whole race in split screen had 58 late pictures of about 15600, most of them in the opening stage and Ocean Tunnel.
+- The car's place on the road was compared with OUTRUN47 field by field on all 31 stages: no drift.
+- Also tried in Mednafen: a whole race in one player and one in split screen, big crashes, the goal and its party, pause, menus, a demo race. Not tested: a real Saturn, MiSTer, link play.
+  The emulator's times are only close to a real console's.
+
+# OUTRUN48
+
+New since OUTRUN47:
+
+- **The billboards before a checkpoint in Saturn Mode** show the course that comes next, the same picture on both sides. Until now they were left out there, except in Ocean Tunnel, whose
+  boards stand further from the road and still showed the arcade's two courses. The ten last courses have no billboards in the arcade. In Saturn Mode nine of them now do; Kenya, the last of all, has none.
+- Five-stage races keep the arcade's two different billboards. Their part of the course files is the same to the byte.
+- How: convert.py puts the next course's picture (AFTER, the same order as course[].after) behind the course's other pictures, and writes a list of places in the course file and what to put there (section
+  "tour"). The program goes through that list when it loads a course in Saturn Mode (next_boards() in main.c). convert_two.py does the same for the split-screen pictures. Objects with both 0x10 and
+  0x20 in their flags stand there in Saturn Mode only.
+- Course 19 has little room left, so its billboard is drawn from the half-size picture.
+- 1.BIN has 108 bytes left before its limit (0xC000), and the program 120 before the stage's memory.
+
+Tested in Mednafen: all 30 changes of course in one player and in split screen, with a test program that jumps to the end of each course; one five-stage route beside OUTRUN47; the whole disc started from the menu
+in Saturn Mode, in one player and in split screen. In two of the long split-screen runs player 2's auto-drive crashed in the second Ocean Tunnel, and not when started from there, with this disc or OUTRUN47. The cause was not found.
+Not tested: a real Saturn, MiSTer, link play, a disc built on the web page.
+
 # OUTRUN47, given out as Outrunners 1.1
 
 New since OUTRUN46:
@@ -80,7 +180,7 @@ New in OUTRUN43
 New in OUTRUN42
 - COURSE in the options: FIVE STAGES, or ALL 31 IN ONE DRIVE (ARCADE MODE and SATURN MODE since OUTRUN43), for one player and split screen (not for the link cable, whose messages only know forks). The order is
   the opening stage, the 15 courses eastbound, then the 15 westbound, each side by its depth (course[].after and .at in main.c; tour, TOUR, ENDS()).
-- Both sides of a fork lead to the same course. The picture signs before it are left out and the screen says what comes next. The goals of the ten last stages are
+- Both sides of a fork lead to the same course. The picture signs before it are left out (until OUTRUN48) and the screen says what comes next. The goals of the ten last stages are
   driven through: their crowd and party end 240 segments past the goal and the linking road takes over there. Only Kenya, the last of all, has its finish.
 - The clock works as always: every course adds the arcade's own time for it and what is left is carried over.
 - The best time is kept in the save file (Save.tour, one for both clocks) and stands below the options. Old save files still load. No map and no table after it.
@@ -122,7 +222,10 @@ New in OUTRUN39
   There is no real console BIOS here, so it is not proven on one. The skid is back at its full volume: it was not the cause.
 - Voice 12 is the announcer's welcome at the car selection. The arcade plays its voices from the sample bank of the music loaded last, and the recording
   was made with the wrong one. Four of the radio presenter's lines and the second half of his lines about the cars had the same mistake. All were recorded
-  again (rec w1 to w4 in record/voices.sh). The 28 single-shot effects were compared with new recordings made after a race song, and are right.
+  again (rec w1 to w4 in record/voices.sh). The 28 single-shot effects were compared with new recordings made after a race song, and are right,
+  but for three (see the next line).
+- Sounds 30, 32 and 36 of the sound test (arcade 0x44, 0x45 and 0x48, one each in the finish scenes of Mad Power, Smooth Operator and Bad Boy) had that mistake too. Their samples
+  0xB8, 0xB9 and 0xBC lie in the bank that music sets. At the finish the arcade plays music 0x10 first, which sets bank 4; a race song leaves 2, 3 or 5. Job fx5 in record.py plays 0x10 before them.
 - The Road Monster's smoke and dust are 7 lines lower (3 in split screen).
 
 New in OUTRUN38
@@ -164,7 +267,7 @@ New in OUTRUN35
 - South America, Niagara Falls, Ocean Tunnel, France and Mediterranean keep their scenery up to the rocky tunnel mouth past the fork.
 
 Clock: ARCADE is the arcade's own time, and it keeps counting on the road between stages, so a few crashes can end the race.
-EASY stops the clock on those linking roads.
+EASY stops the clock on those linking roads. MEDIUM (since 1.2) runs it at half speed there.
 
 Each race is the opening stage and five more (the arcade counts those as stages 1 to 5), with a fork at the end of all
 but the last. Keep left or right there to choose the road. The screen names both.

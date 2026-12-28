@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Record the arcade game's sounds, voices and music from the ROMs, by playing its own sound codes in MAME.
-usage: record.py orunners.zip RECDIR [JOBS]        (about 3 hours of sound, recorded some three times faster than it plays, JOBS at a time)
+usage: record.py orunners.zip (or orunnersu.zip, orunnersj.zip) RECDIR [JOBS]        (about 3 hours of sound, recorded some three times faster than it plays, JOBS at a time)
 Writes NAME.wav and NAME.log (when each code was played) for convert_sound, convert_voices, convert_radio and convert_tunes. What is already
 there is not recorded again."""
 import os, shutil, subprocess, sys, tempfile
@@ -23,9 +23,10 @@ JOBS = {
     # the seven engines, then the tyres
     **{f"eng{e}": ("engine", REVS, 1, {"ENGINE": str(e)}) for e in range(7)},
     "eng": ("engine", "10=30,12=20 12=20 10=50 12=20 10=B0 12=20 10=0,18=1 18=1 18=0 18=3 18=3 18=0 18=2 18=2 18=0", 1),
-    # effects; fx3 and fx4: the finish scenes, South America and Kenya
+    # effects; fx3 and fx4: the finish scenes, South America and Kenya. fx5: three of the finish scenes use the samples of the music there, which is 10
     "fx": ("codes", stops("3D 3E 90 24 53 3F 31 32 33 26 34 27 54 55 56 57 58 59 5A 2D 21 2E 4F"), 330),
     "fx2": ("codes", stops("52 35 36 37 39 2C 2D"), 330), "fx3": ("codes", stops("44 3C 45 2E 59 5A 48 53 33"), 330), "fx4": ("codes", stops("51 23"), 330),
+    "fx5": ("codes", stops("10 44 45 48"), 330),
     # the announcer and the radio presenter. Their codes use the samples of the music loaded last: the welcome needs 0F, the presenter a radio song
     "v1": ("codes", stops("60 61 62 63 64 65 66 67 4E 21 0F 3D 40 41 42 43 58 5E 5F 72 B0 B1"), 360),
     "v2": ("codes", stops("90 91 92 93 94 95 96 97 74 75 76 77 78 79 7A 7B"), 360),
@@ -37,17 +38,21 @@ JOBS = {
 }
 
 
+# how much further back the sound code of the main program is in each of MAME's sets
+BACK = {"orunners": 0, "orunnersu": 260, "orunnersj": 620}
+
+
 def mame():
     exe = os.environ.get("MAME") or shutil.which("mame") or shutil.which("mame", path="/usr/games:/opt/homebrew/bin:/usr/local/bin")
     if not exe: sys.exit("MAME was not found. Install it, or put its path in the environment variable MAME.")
     return exe
 
 
-def record(exe, roms, out, name):
+def record(exe, game, roms, out, name):
     script, codes, gap, *more = JOBS[name]
     with tempfile.TemporaryDirectory() as d:                                # a folder of its own: default volumes, no saved state
-        env = os.environ | {"CODES": codes, "GAP": str(gap), "SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"} | (more[0] if more else {})
-        r = subprocess.run([exe, "orunners", "-rompath", roms, "-video", "none", "-nothrottle", "-skip_gameinfo", "-samplerate", "44100",
+        env = os.environ | {"CODES": codes, "GAP": str(gap), "BACK": str(BACK[game]), "SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"} | (more[0] if more else {})
+        r = subprocess.run([exe, game, "-rompath", roms, "-video", "none", "-nothrottle", "-skip_gameinfo", "-samplerate", "44100",
                             "-wavwrite", f"{d}/a.wav", "-autoboot_script", f"{HERE}/{script}.lua", "-autoboot_delay", "0",
                             "-cfg_directory", d, "-nvram_directory", d], cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if r.returncode or " idx " not in r.stdout: raise RuntimeError(f"MAME could not record {name}:\n{r.stdout[-2000:]}")
@@ -60,8 +65,8 @@ def main(rom, out, jobs):
     todo = [n for n in JOBS if not os.path.exists(f"{out}/{n}.wav")]
     if not todo: return
     with tempfile.TemporaryDirectory() as roms, ThreadPoolExecutor(jobs) as ex:
-        shutil.copy(rom, f"{roms}/orunners.zip")
-        futures = [ex.submit(record, exe, roms, out, n) for n in todo]
+        game = os.path.basename(rom)[:-4]; shutil.copy(rom, f"{roms}/{game}.zip")
+        futures = [ex.submit(record, exe, game, roms, out, n) for n in todo]
         try:
             for k, f in enumerate(as_completed(futures), 1): print(f"  recorded {f.result()} ({k} of {len(todo)})", flush=True)
         except BaseException:

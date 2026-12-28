@@ -110,7 +110,7 @@ def car(kind):
 
 
 NAMES = ["nseg", "nobj", "nspawn", "nload", "end", "char_bytes", "road", "segset", "objs", "objidx", "models", "mips", "texinfo", "loads",
-         "maps", "chars", "cram", "boxes", "vtypes", "spawns", "marks", "fades", "swaps", "effects", "moving", "movers", "cycles", "sprays"]
+         "maps", "chars", "cram", "boxes", "vtypes", "spawns", "marks", "fades", "swaps", "effects", "moving", "movers", "cycles", "sprays", "sky", "tour"]
 
 
 def place_signs():
@@ -138,7 +138,7 @@ def shrink4(p, lut):
 
 def stage(n, room):
     b, t = open(f"{GEN}/STAGE{n:02d}.BIN", "rb").read(), open(f"{GEN}/STAGE{n:02d}.TEX", "rb").read()
-    h = dict(zip(NAMES, struct.unpack(">28I", b[:112])))
+    h = dict(zip(NAMES, struct.unpack(">30I", b[:120])))
     end = min([v for k, v in h.items() if NAMES.index(k) > 5 and v > h["texinfo"]] + [len(b)])
     info = [struct.unpack_from(">IIHH", b, h["texinfo"] + 12 * i) for i in range((end - h["texinfo"]) // 12)]
     src, lights = {}, set()
@@ -146,12 +146,22 @@ def stage(n, room):
         seg, k, dst, at, size = struct.unpack_from(">HHIII", b, h["loads"] + 16 * i); src[k] = at, size
         if info[k][2] & 0x4000: del src[k]              # the slots of the northern lights: here all their pictures stay
         lights |= {k} if seg == 0xFFFF else set()
+    boards = dict(src)
     mips = np.frombuffer(b, np.uint8, 5 * 128, h["mips"]).reshape(5, 128)
     model = lambda m: struct.unpack_from(">5H", b, h["models"] + 10 * m)
     shown = {}                                      # picture -> largest scale it is drawn at, 256 = its own size
     seen = {}
+    # Saturn Mode's billboards (see AFTER in convert.py): picture -> what takes its place there; the pictures of each side
+    nexts, sides, changed, touched, at = {}, [], bytearray(b), set(), h["tour"]
+    while (e := struct.unpack_from(">2I", b, at))[0]: struct.pack_into(">I", changed, *e); touched.add(e[0]); at += 8
+    for i in range(h["nload"]):
+        k, *place = struct.unpack_from(">2xH4x2I", changed, h["loads"] + 16 * i)
+        if h["loads"] + 16 * i + 8 in touched: nexts[k] = *place, *struct.unpack_from(">2H", changed, h["texinfo"] + 12 * k + 8)
     for i in range(h["nobj"]):
         o = struct.unpack_from(">HBBbBhhBB", b, h["objs"] + 12 * i)
+        if o[2] & 0x30 == 0x30 or model(o[1])[0] in nexts:
+            if model(o[1]) not in sides: sides.append(model(o[1]))
+        if o[2] & 0x30 == 0x30: continue            # only there in Saturn Mode
         for k in range((o[7] >> 3 & 7) + 1): seen[o[1] + k, o[4], o[7] & 7] = 1             # crowds that wave: one model after the other
     for m, dbl, mip in seen:
         for z in range(170, 94 * 128, 8):
@@ -161,6 +171,7 @@ def stage(n, room):
     while struct.unpack_from(">h", b, at)[0] != 0x7FFF:
         for m in (b[at + 4], *range(b[at + 5], b[at + 5] + (b[at + 7] >> 2 & 7) + 1)): shown.setdefault(model(m)[0], 0x900 << (b[at + 7] & 3) >> 4)
         at += 24
+    if not nexts: src = {k: v for k, v in src.items() if not sides or k not in sides[0]}
     for k in src: shown.setdefault(k, 0x120 if not info[k][2] & 0x2000 else 256)       # traffic, landmarks
     thrown = set()                                  # what the tyres throw up: every other pixel, so that single ones stay
     for k in range(16):
@@ -179,23 +190,46 @@ def stage(n, room):
         if total() <= room: break
         if info[k][2] & 0x3000 == 0x1000 and k not in thrown: halved.add(k)
     out, table = bytearray(), [(0, 0, 0, 0)] * len(info)
-    for k in keep:
-        a, la, w, hh = info[k]; s, z = src[k]; raw = t[s:s + z]
-        if k in halved: w &= 0xFFF
+
+    def add(k, s, z, w, hh, out, table):
+        """Picture k, taken from s in the .TEX file"""
+        a, la = info[k][:2]; raw = t[s:s + z]; shrunk = k in halved and hh == info[k][3]        # a billboard for Saturn Mode may be at half its size already
+        if shrunk: w &= 0xFFF
         out.extend(b"\0" * (-len(out) % 32)); base = len(out)
-        if k in halved:
+        if shrunk:
             lut = np.frombuffer(raw[la:la + 32], ">u2").astype(int); p = np.frombuffer(raw[a:a + w * hh // 2], np.uint8).reshape(hh, -1)
             p = np.stack([p >> 4, p & 15], -1).reshape(hh, w)
             if k in thrown: p = p[::-2, ::2][::-1]; p = np.pad(p, ((0, 0), (0, -p.shape[1] % 8)))
             else: p = shrink4(p, lut).astype(np.uint8)
             out.extend(raw[la:a]); table[k] = (base + a - la, base, p.shape[1] | 0x1000, p.shape[0]); out.extend((p[:, ::2] << 4 | p[:, 1::2]).tobytes())
         else: out.extend(raw); table[k] = (base + a, base + la, w, hh)
+
+    for k in keep: add(k, *src[k], *info[k][2:], out, table)
+    # In Saturn Mode the next course's billboard takes the place of the one on the first side in memory, and both sides are drawn from there.
+    # One of the arcade's two may be it already.
+    put, swap, entries = 0, bytearray(), {}
+    if nexts:
+        assert len(sides) == 2 and all(k in keep for s in sides for k in s)
+        there = next((s for s in sides if all(nexts[k][0] == src[k][0] for k in s)), None)
+        if there: entries = {k: table[j] for s in sides for k, j in zip(s, there)}
+        else:
+            new = {}; put = table[sides[0][0]][1]
+            for k in sides[0]: add(k, *nexts[k], swap, new)
+            assert all((new[k][0] + put, new[k][1] + put, *new[k][2:]) == table[k] for k in sides[0])
+            entries = {k: table[j] for s in sides for k, j in zip(s, sides[0])}
+    elif sides:                                     # the last stages have room for one; the nearest is needed at half its size only
+        assert len(sides) == 1 or sides[0] == sides[1]
+        for k in sides[0][1:]:
+            out.extend(b"\0" * (-len(out) % 32)); base, (a, la, w, hh) = len(out), info[k]; s, z = boards[k]; out.extend(t[s:s + z]); table[k] = (base + a, base + la, w, hh)
+        a, la, w, hh = table[sides[0][1]]; table[sides[0][0]] = (a, la, w | 0x1000, hh)
     out.extend(b"\0" * (-len(out) % 32))
     head = struct.pack(">III", len(table), 0, len(out)) + b"".join(struct.pack(">IIHH", *e) for e in table)
     head = head.ljust((len(head) + 31) & ~31, b"\0"); head = head[:4] + struct.pack(">I", len(head)) + head[8:]
+    board = b"".join(struct.pack(">6I", *(v for i, new in enumerate((e[0], e[1], e[2] << 16 | e[3])) for v in (12 + 12 * k + 4 * i, new))) for k, e in entries.items())
+    board += struct.pack(">3I", 0, len(head) + put, len(swap)) + swap       # {where in this file, the new number} up to a zero, then where the picture goes, its bytes, the picture
     print("stage", n, "pictures", len(keep), "of", len(info), "halved", len(halved), "bytes", len(out), "of", room)
     assert len(out) <= room
-    open(f"{GEN}/PAIR{n:02d}.BIN", "wb").write((head + bytes(out) + place_signs()).ljust(2048, b"\0"))
+    open(f"{GEN}/PAIR{n:02d}.BIN", "wb").write((head + bytes(out) + place_signs() + board).ljust(2048, b"\0"))
 
 
 if __name__ == "__main__":
