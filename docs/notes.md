@@ -8,6 +8,13 @@ Places such as 0x9DCC are addresses in the arcade's program.
 
 The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
 
+- **Who plays is asked first**: Start on the title opens SINGLE PLAYER, SPLIT SCREEN and LINK PLAY, then comes the car selection. PLAYERS is gone from the options. The last choice is
+  marked, and kept in the save file as before (save.two). B goes back one screen, from the first car to this choice and from there to the title. With split screen player 2 still picks a
+  car after the options, and the link cable still has the courses with forks and 30 pictures a second only.
+  The boards lie over the moving title (mode_draw), so no register of the VDP2 is set differently. Their letters and the two cars come from IDLE.BIN, which is read
+  with the menu for this and copied to 0x1800 in VDP1 memory, between the lists of the menus (192 commands at most) and the pictures of the car selection.
+  Tested in Mednafen: all three choices, going back from everywhere, one race start each in one player and split screen, the call for the other console, the demo race, and the title after a
+  race and after a name entry. Not tested: a real Saturn, two linked consoles.
 - The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
 - The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
   The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).

@@ -39,7 +39,7 @@ Please do not ask for them here.
 
 ## Playing
 
-Start or A on the title screen, left and right to pick a car and a gearbox. The options have the course, the clock, the song, the players, 60 or 30 pictures a second and a sound test.
+Start or A on the title screen, up and down to choose Single Player, Split Screen or Link Play, then left and right to pick a car and a gearbox. The options after that have the course, the clock, the song, 60 or 30 pictures a second and a sound test.
 
 | In a race | |
 |---|---|
