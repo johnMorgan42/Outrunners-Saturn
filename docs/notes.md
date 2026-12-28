@@ -15,6 +15,11 @@ The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
   with the menu for this and copied to 0x1800 in VDP1 memory, between the lists of the menus (192 commands at most) and the pictures of the car selection.
   Tested in Mednafen: all three choices, going back from everywhere, one race start each in one player and split screen, the call for the other console, the demo race, and the title after a
   race and after a name entry. Not tested: a real Saturn, a real link cable.
+- **CLOCK has MEDIUM between EASY and ARCADE**: the clock runs at half speed on the roads between stages. The time for each stage is the same in all three. Those roads take 9 to 12 seconds
+  each, so ARCADE loses that, MEDIUM 4.5 to 6 seconds and EASY nothing. In the save file (save.easy) 0 is still ARCADE and 1 EASY, and MEDIUM is 2.
+  With the link cable each console keeps its own clock and its own setting, as before.
+  Tested in Mednafen: the choice both ways round, and a race that drives itself on each of the three with the clock logged at both ends of every linking road; MEDIUM in split screen over the
+  first one. Not tested: a real Saturn, a real link cable, the setting read back from the backup memory.
 - The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
 - The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
   The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).
@@ -256,7 +261,7 @@ New in OUTRUN35
 - South America, Niagara Falls, Ocean Tunnel, France and Mediterranean keep their scenery up to the rocky tunnel mouth past the fork.
 
 Clock: ARCADE is the arcade's own time, and it keeps counting on the road between stages, so a few crashes can end the race.
-EASY stops the clock on those linking roads.
+EASY stops the clock on those linking roads. MEDIUM (since 1.2) runs it at half speed there.
 
 Each race is the opening stage and five more (the arcade counts those as stages 1 to 5), with a fork at the end of all
 but the last. Keep left or right there to choose the road. The screen names both.

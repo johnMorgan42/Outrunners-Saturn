@@ -375,7 +375,7 @@ static u8 tour;                                     /* all 31 courses in one dri
 #endif
 static int autodrive, load_next, finished, stage, route = ROUTE,          /* route: auto-drive goes right at fork n if bit n is set */
     fade;
-static int easy, manual, gear, rpm, spin, time_left, time_up;  /* time in 1/30 s */
+static int easy, manual, gear, rpm, spin, time_left, time_up;  /* time in 1/30 s; easy: 0 arcade, 1 easy, 2 medium, as in the save file */
 #ifndef START_TIME
 #define START_TIME 1200
 #endif
@@ -1087,7 +1087,7 @@ static void game_step(u16 pad)
     beat++;
     if (!finished || (two && !foe.finished)) {
         tick++;
-        if (time_left > 0 && !(easy && link.state)) time_left--;     /* the easy clock rests between stages */
+        if (time_left > 0 && !(link.state && (easy == 1 || (easy && tick & 1)))) time_left--;     /* between stages the easy clock rests, and the medium one runs at half speed */
 #ifdef DEBUG
         if (autodrive && time_left < 300) time_left = 900;
 #endif
@@ -3689,7 +3689,7 @@ SMALL static void menu(int songs)
     if (way_new) copy32(VDP1_VRAM + CLOSE_TEX, CLOSE(7), CLOSE_AT[8]);
     if (!loaded) {
         loaded = 1; save_load(); tour = save.pad & 1; lock30 = save.pad >> 1 & 1;
-        manual = save.manual; easy = save.easy; players = save.two > 2 ? 0 : save.two; two = players == 1; chosen = save.by; chosen2 = save.by2;
+        manual = save.manual; easy = save.easy > 2 ? 0 : save.easy; players = save.two > 2 ? 0 : save.two; two = players == 1; chosen = save.by; chosen2 = save.by2;
 #ifdef NINTH_TEST                                    /* test: 1 alone, 2 in split screen */
         chosen = 8; chosen2 = 8; players = two = NINTH_TEST > 1; tour = manual = 0;
 #endif
@@ -3811,7 +3811,7 @@ SMALL static void menu(int songs)
             if (now & P_UP) row = (row + 5) % 6;
             i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 4 && now & (P_A | P_C) ? 1 : 0;
             if (i && row == 0) tour ^= 1;
-            if (i && row == 1) easy ^= 1;
+            if (i && row == 1) easy = (easy + 3 + i) % 3;   /* to the right: easy, medium, arcade */
             if (i && row == 2 && songs) { music = (music + songs + i) % songs; }
             if (i && row == 3) lock30 ^= 1;
             if (players == 2) tour = 0;             /* the cable knows only forks */
@@ -3820,7 +3820,7 @@ SMALL static void menu(int songs)
                 hud_print(5, y, i == row ? ">" : " "); hud_print(7, y, label[i]);
                 if (i < 4) {
                     hud_print(16, y, "                        ");
-                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy ? "EASY" : "ARCADE" : i == 3 ? lock30 || players == 2 ? "30, LOCKED" : "60" : song[music]);
+                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy == 1 ? "EASY" : easy ? "MEDIUM" : "ARCADE" : i == 3 ? lock30 || players == 2 ? "30, LOCKED" : "60" : song[music]);
                 }
             }
             tour_best();
