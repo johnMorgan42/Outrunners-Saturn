@@ -20,10 +20,10 @@ three games.
 **[Open the disc builder](https://johnmorgan42.github.io/Outrunners-Saturn/)**, choose your three game files, and download the disc a few minutes later. Everything happens
 inside your browser. Your files are not uploaded anywhere.
 
-It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `Outrunners 1.1.cue` and `Outrunners 1.1.bin`. Unpack them into a folder of their own and
+It needs a computer with an up-to-date browser and about 8 GB of memory. The download is a zip with `Outrunners 1.2.cue` and `Outrunners 1.2.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
-For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.1/Outrunners 1.1.cue`. A Saroo does not look in folders inside it.
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.2/Outrunners 1.2.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 
@@ -57,7 +57,8 @@ Keep left or right at a fork to choose the road.
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.1, the version this builds (OUTRUN47 while it was being made), gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
+- Outrunners 1.2, the version this builds, shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. Test discs of each ran well on a real Saturn with a Saroo. The two together have only been tried in Mednafen.
+- Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
 - Link play has only been tried with two emulators joined together, on an earlier disc. There the other player sees the yellow car in place of Virtua Formula.
 - The web page has built the whole OUTRUN45 disc in Chromium on Linux. That took 5 to 7 minutes with four processor cores. Firefox, Safari and Edge have not been tried.
 - Its disc was compared with the original OUTRUN45. The program, courses and cars are the same to the byte. The sound is recorded afresh on a slightly different copy

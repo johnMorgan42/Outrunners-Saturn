@@ -37,11 +37,17 @@ BGBANK = [0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 3, 2, 2, 2, 2, 2
 out = {}                                           # sections of the stage file
 rom = W.Rom(ZIP)
 px = tile_pixels(load(ZIP)[1])
-PAL = rom.palette(STAGE)
-# the capture has some colours that rom.palette does not know about (the green palms, for example)
-seen = np.fromfile(f"{REF}/pal{STAGE}.bin", "<u2")[:0x1000].astype(int)
-seen = (np.stack([seen & 31, seen >> 5 & 31, seen >> 10 & 31], -1) * 255 // 31).astype(np.uint8)
-PAL[:0x1000] = np.where(PAL[:0x1000].any(1, keepdims=True), PAL[:0x1000], seen)
+
+
+def palette(stage):
+    """The colours of a stage. The capture has some that rom.palette does not know about (the green palms, for example)"""
+    p, seen = rom.palette(stage), np.fromfile(f"{REF}/pal{stage}.bin", "<u2")[:0x1000].astype(int)
+    seen = (np.stack([seen & 31, seen >> 5 & 31, seen >> 10 & 31], -1) * 255 // 31).astype(np.uint8)
+    p[:0x1000] = np.where(p[:0x1000].any(1, keepdims=True), p[:0x1000], seen)
+    return p
+
+
+PAL = palette(STAGE)
 TUNNEL = rom.palette(28)
 be16 = lambda a: np.asarray(a).astype(">u2").tobytes()
 
@@ -339,8 +345,33 @@ assert len(movers) <= 48
 out["movers"] = b"".join(struct.pack(">hh4BbB7h", *m) for m in movers) + b"\x7f\xff" + bytes(22)
 out["cycles"] = b"".join(struct.pack(">HH", t, len(l) | 0x8000 * lights) + b"".join(be16(x) for x in l) for t, l, lights in cycles) + b"\xff\xff\0\0"
 print("objects", len(objs), "models", len(models), "textures", len(texinfo), "bytes", len(tex), "skipped", skipped)
-out["objs"] = b"".join(struct.pack(">HBBbBhhBB", *o) for o in objs)
-first = np.searchsorted([o[0] for o in objs], np.arange(nseg + 1))
+
+# Saturn Mode (all 31 courses in one drive): the billboards before the end of a stage show the course that comes next there, on both sides.
+# They take the place of the arcade's two. The arcade's last stages have none, so theirs are extra objects with both side bits set (0x30).
+AFTER = [1, 3, 5, 4, 7, 6, 10, 8, 9, 13, 11, 12, 17, 14, 15, 16, 21, 18, 19, 20, 26, 22, 23, 24, 25, 2, 27, 28, 29, 30, 0][STAGE]     # course[].after in main.c
+
+
+def billboards(stage):
+    """The two billboards of a stage, right and left: how far before its end, and its data"""
+    s = rom.scenery(stage)[0]; end = next(seg for seg, fn, d in s if fn == 0x13104)
+    return [(seg - end, d) for seg, fn, d in s if fn == 0x1287C and 0x7B <= rom.u16(d) <= 0xA2]
+
+
+def billboard_model(d):
+    p = rom.u32(rom.u32(0x34138 + 4 * rom.u16(d)) + 4)
+    return rom.u16(p + 2), rom.u16(p + 4) // 3, rom.u16(rom.u32(0x32BA4 + 4 * rom.u16(d + 2)))        # flags, picture, colours
+
+
+extra = []
+if STAGE < 21: BOARDS = [model(rom.u16(d), rom.u16(d + 2))[2] for _, d in billboards(STAGE)]; assert len(BOARDS) == 2
+elif AFTER:
+    for n, (at, d) in enumerate(billboards(8 if STAGE == 28 else 20)):          # those under the sea stand closer to the glass
+        z1, z0, x0, x1, off, ht, space, rep = (rom.s16(d + k) for k in (16, 18, 20, 22, 8, 10, 12, 14))
+        extra += [(END + at + k * space, len(models) + n, billboard_model(d)[0] & 0xCF | 0x30, rom.s8(d + 7), rom.b[d + 6], off, ht, rom.b[d + 5], box(z1, z0, x0, x1)) for k in range(rep)]
+    assert len(extra) in (4, 8)
+standing = sorted(objs + extra, key=lambda o: o[0])
+out["objs"] = b"".join(struct.pack(">HBBbBhhBB", *o) for o in standing)
+first = np.searchsorted([o[0] for o in standing], np.arange(nseg + 1))
 out["objidx"] = be16(first)
 out["boxes"] = b"".join(struct.pack(">4h", *b) for b in boxes)
 out["models"] = b"".join(be16(v[2]) for v in models.values())
@@ -590,12 +621,7 @@ if halved or len(used) < len(blocks):              # drop the full-size original
         d = moved[la] - la
         blocks[i] = (la + d, size); texinfo[i] = (texinfo[i][0] + d, texinfo[i][1] + d, *texinfo[i][2:])
     load_list = [(a, at, moved[src], size, i) for a, at, src, size, i in load_list]
-load_list.sort()
-late, done, frame = 0, 0, 0.0                      # can the copy loop keep up at top speed?
-for a, at, src, size, i in load_list:
-    if a: done = max(done, a) + 1.9 * size / 6144; late = max(late, done - a)
-assert late < LEAD - 3, ("texture copies too slow", late)
-print("loads", len(load_list), "slowest copy, in segments", round(late, 1), "of", LEAD, "peak", hex(max(p + z for p, z, *_ in placed)))
+
 if LIGHTS:                                         # listed as loads that never come due, with the slots as their destination
     at = next(l[1] for l in load_list if l[4] == slots)
     PAL[0xC90:0xCA0] = (PAL[0xC90:0xCA0] * .73).round()                         # drawn every other frame by the arcade: half the light
@@ -603,6 +629,51 @@ if LIGHTS:                                         # listed as loads that never 
         for k in range(6):
             i = sprite(rom.u16(rom.u32(rom.u32(0x34138 + 4 * m) + 4 + 4 * k) + 4) // 3, 0x34, 0x1C90)
             assert i == len(texinfo) - 1 and blocks[i][1] <= SLOT; load_list.append((0xFFFF, at, *blocks[i], i))
+# The next course's billboard (see AFTER). Its picture comes behind the others in the .TEX file; in Saturn Mode the program loads it in place of the
+# arcade's two, so nothing else changes. In the last stages it goes where there is room.
+ARCADE_TEX, tour, extra_models = len(tex), {}, b""
+if AFTER:
+    show = next(s for s in range(21) if AFTER in rom.road(s)[1])
+    cmd, idx, word = billboard_model(billboards(show)[rom.road(show)[1].index(AFTER)][1])
+    PAL, own = palette(show), PAL
+
+    def next_picture(lv, half):
+        """Its picture for one distance: colours and pixels, width and height. At half its size it is the one for the next distance"""
+        global tex, sprindex
+        kept, tex, sprindex = (tex, sprindex), bytearray(), {}
+        sprite(idx + lv + half, cmd, word); blocks.pop(); _, _, wd, h = texinfo.pop()
+        data = bytes(tex); tex, sprindex = kept
+        return data, wd | half << 12, h
+
+    if STAGE < 21:
+        have = {bytes(tex[blocks[i][0]:sum(blocks[i])]): blocks[i][0] for side in BOARDS for i in side if i in used}
+        for side in BOARDS:
+            for lv, i in enumerate(side):
+                if i not in used: continue
+                data, wd, h = next_picture(lv, 1 if texinfo[i][2] & 0x1000 or lv == 0 and STAGE == 19 else 0)        # no room for the largest in stage 19
+                assert len(data) <= blocks[i][1]
+                if data not in have: tex.extend(b"\0" * (-len(tex) % 32)); have[data] = len(tex); tex.extend(data)
+                tour[i] = have[data], len(data), wd, h
+    else:
+        first, last = extra[0][0], max(o[0] for o in extra); extra_models = 2 * be16(range(len(texinfo), len(texinfo) + 5))
+        for lv in range(5):
+            data, wd, h = next_picture(lv, 0); near, far = ranges[0, extra[0][4]][lv]
+            a, b, at = first - min(96, int(far * 1.2) + 3) - LEAD, last - int(near) + 3, VLO
+            for p0, p1 in sorted((p, p + z) for p, z, c, d, k in placed if c <= b and a <= d):
+                if at + len(data) <= p0: break
+                at = max(at, (p1 + 31) & ~31)
+            assert at + len(data) <= VHI, "no room for the billboards of Saturn Mode"
+            tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); tex.extend(data); i = len(texinfo)
+            texinfo.append((la + 32, la, wd, h)); blocks.append((la, len(data))); load_list.append((a, at, la, len(data), i)); placed.append((at, len(data), a, b, i))
+    PAL = own
+load_list.sort()
+out["models"] += extra_models
+late, done, frame = 0, 0, 0.0                      # can the copy loop keep up at top speed?
+for a, at, src, size, i in load_list:
+    if a == 0xFFFF: break
+    if a: done = max(done, a) + 1.9 * size / 6144; late = max(late, done - a)
+assert late < LEAD - 3, ("texture copies too slow", late)
+print("loads", len(load_list), "slowest copy, in segments", round(late, 1), "of", LEAD, "peak", hex(max(p + z for p, z, *_ in placed)))
 out["loads"] = b"".join(struct.pack(">HHIII", l[0], l[4], *l[1:4]) for l in load_list)
 out["tex"] = tex
 # addresses within a texture block; the program adds where the block was put
@@ -762,15 +833,19 @@ if scene is not None:
 out["sky"] = sky(out["maps"][28 * 4096:], cram) + sky(last_maps, final)
 
 # ---------------------------------------------------------------- stage file: header, then sections
-ORDER = ["road", "segset", "objs", "objidx", "models", "mips", "texinfo", "loads", "maps", "chars", "cram", "boxes", "vtypes", "spawns", "marks", "fades", "swaps", "effects", "moving", "movers", "cycles", "sprays", "sky"]
+ORDER = ["road", "segset", "objs", "objidx", "models", "mips", "texinfo", "loads", "maps", "chars", "cram", "boxes", "vtypes", "spawns", "marks", "fades", "swaps", "effects", "moving", "movers", "cycles", "sprays", "sky", "tour"]
 head = [nseg, len(objs), len(spawns), len(load_list), END, len(chars)]
 pos, body = 4 * (len(head) + len(ORDER)), b""
 for name in ORDER:
     body += b"\0" * (-(pos + len(body)) % 32)
+    if name == "tour":                              # what the program changes in this file for Saturn Mode: {where, the new number}, up to a zero
+        loads, info = (head[6 + ORDER.index(k)] for k in ("loads", "texinfo"))
+        out[name] = b"".join(struct.pack(">4I", loads + 16 * n + 8, tour[l[4]][0], loads + 16 * n + 12, tour[l[4]][1]) for n, l in enumerate(load_list) if l[4] in tour)
+        out[name] += b"".join(struct.pack(">2I", info + 12 * i + 8, wd << 16 | h) for i, (_, _, wd, h) in tour.items() if (wd, h) != texinfo[i][2:]) + bytes(4)
     head.append(pos + len(body)); body += out[name]
 body += b"\0" * (-(pos + len(body)) % 2048)
 data = struct.pack(f">{len(head)}I", *head) + body
-assert len(data) <= 0x7A000 and len(tex) <= (0xF5000 if STAGE < 21 else 0xCE800), ("stage too big for work RAM", len(data), len(tex))
+assert len(data) <= 0x7A000 and max(len(tex), ARCADE_TEX + (0 if STAGE < 21 else 0x26800)) <= 0xF5000, ("stage too big for work RAM", len(data), len(tex))
 open(f"{OUT}/STAGE{STAGE:02d}.BIN", "wb").write(data)
 open(f"{OUT}/STAGE{STAGE:02d}.TEX", "wb").write(tex + b"\0" * (-len(tex) % 2048))
 print("stage file", len(data), "textures", len(tex))

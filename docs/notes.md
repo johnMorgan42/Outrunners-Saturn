@@ -4,6 +4,14 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Outrunners 1.2 (candidate)
+
+The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
+
+- The pause screen no longer shows the figures. `python3 build.py --counts ...` (or -DCOUNTS) brings them back for tests.
+- The second build of the 60 pictures a second ran on a real Saturn (Japanese, from a Saroo; the whole Saturn Mode, driving itself): 78209 of 78983 in time, 99.0%. The first had 96.7%.
+  The processor was late 105 times, the sprite chip 669 times, most in South America (158), Switzerland (115), the Grand Canyon (77) and Northern Europe (66).
+
 # 60 pictures a second (test, on a branch of its own)
 
 Second build, after the first one ran on a real Saturn (Japanese, from a Saroo; all 31 stages of the Saturn Mode, driving itself): 79065 of 81771 pictures were in time, 96.7%.
@@ -55,6 +63,23 @@ Measured in Mednafen 1.29 with its full cache emulation: the car driving itself 
 - The car's place on the road was compared with OUTRUN47 field by field on all 31 stages: no drift.
 - Also tried in Mednafen: a whole race in one player and one in split screen, big crashes, the goal and its party, pause, menus, a demo race. Not tested: a real Saturn, MiSTer, link play.
   The emulator's times are only close to a real console's.
+
+# OUTRUN48
+
+New since OUTRUN47:
+
+- **The billboards before a checkpoint in Saturn Mode** show the course that comes next, the same picture on both sides. Until now they were left out there, except in Ocean Tunnel, whose
+  boards stand further from the road and still showed the arcade's two courses. The ten last courses have no billboards in the arcade. In Saturn Mode nine of them now do; Kenya, the last of all, has none.
+- Five-stage races keep the arcade's two different billboards. Their part of the course files is the same to the byte.
+- How: convert.py puts the next course's picture (AFTER, the same order as course[].after) behind the course's other pictures, and writes a list of places in the course file and what to put there (section
+  "tour"). The program goes through that list when it loads a course in Saturn Mode (next_boards() in main.c). convert_two.py does the same for the split-screen pictures. Objects with both 0x10 and
+  0x20 in their flags stand there in Saturn Mode only.
+- Course 19 has little room left, so its billboard is drawn from the half-size picture.
+- 1.BIN has 108 bytes left before its limit (0xC000), and the program 120 before the stage's memory.
+
+Tested in Mednafen: all 30 changes of course in one player and in split screen, with a test program that jumps to the end of each course; one five-stage route beside OUTRUN47; the whole disc started from the menu
+in Saturn Mode, in one player and in split screen. In two of the long split-screen runs player 2's auto-drive crashed in the second Ocean Tunnel, and not when started from there, with this disc or OUTRUN47. The cause was not found.
+Not tested: a real Saturn, MiSTer, link play, a disc built on the web page.
 
 # OUTRUN47, given out as Outrunners 1.1
 
@@ -132,7 +157,7 @@ New in OUTRUN43
 New in OUTRUN42
 - COURSE in the options: FIVE STAGES, or ALL 31 IN ONE DRIVE (ARCADE MODE and SATURN MODE since OUTRUN43), for one player and split screen (not for the link cable, whose messages only know forks). The order is
   the opening stage, the 15 courses eastbound, then the 15 westbound, each side by its depth (course[].after and .at in main.c; tour, TOUR, ENDS()).
-- Both sides of a fork lead to the same course. The picture signs before it are left out and the screen says what comes next. The goals of the ten last stages are
+- Both sides of a fork lead to the same course. The picture signs before it are left out (until OUTRUN48) and the screen says what comes next. The goals of the ten last stages are
   driven through: their crowd and party end 240 segments past the goal and the linking road takes over there. Only Kenya, the last of all, has its finish.
 - The clock works as always: every course adds the arcade's own time for it and what is left is carried over.
 - The best time is kept in the save file (Save.tour, one for both clocks) and stands below the options. Old save files still load. No map and no table after it.

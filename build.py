@@ -7,13 +7,13 @@ orunners.zip                 the arcade game, MAME's set "orunners"
 OutRunners.bin               the Mega Drive / Genesis version (extra songs and a jingle)
 Virtua Racing Deluxe.bin     the 32X game (the Virtua Formula car)
 
-The files are told apart by what is in them, so their order and names do not matter. The disc is written to OUT/Outrunners 1.1.bin and .cue. What was
+The files are told apart by what is in them, so their order and names do not matter. The disc is written to OUT/Outrunners 1.2.bin and .cue. What was
 made on the way stays in WORK: if the build is stopped, the same command goes on where it was. See README.md for the programs it needs."""
 import argparse, glob, hashlib, os, shutil, subprocess, sys, time, urllib.request, zipfile, zlib
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 HERE = os.path.dirname(os.path.abspath(__file__)); C, T = f"{HERE}/convert", f"{HERE}/tools"
-NAME, PRODUCT = "Outrunners 1.1", "T-00001G"
+NAME, PRODUCT = "Outrunners 1.2", "T-00001G"
 sys.path[:0] = [f"{HERE}/record"]
 
 ARCADE = {0x0205D2ED: "epr-15550.ic31", 0x84F5AD92: "epr-15620.ic37", 0xD98B765A: "epr-15621.ic40", 0x93958820: "mpr-15538.ic36", 0x219760FA: "mpr-15539.ic39",
@@ -146,9 +146,9 @@ def convert(g, w, jobs):
     if failed: stop(f"The step \"{failed}\" went wrong:\n" + open(f"{w}/log/{failed}.txt").read()[-2500:])
 
 
-def compile_program(w):
+def compile_program(w, *flags):
     gcc = next(p for p in ("sh-elf", "sh2eb-elf") if shutil.which(f"{p}-gcc")); s = f"{HERE}/src"; b = f"{w}/build"; os.makedirs(b, exist_ok=True)
-    subprocess.run([f"{gcc}-gcc", "-m2", "-O2", "-Wall", "-ffreestanding", "-fno-tree-loop-distribute-patterns", "-nostdlib", "-I.", "-T", f"{s}/saturn.ld", "-o", f"{b}/stage.elf",
+    subprocess.run([f"{gcc}-gcc", "-m2", "-O2", "-Wall", "-ffreestanding", "-fno-tree-loop-distribute-patterns", "-nostdlib", "-I.", *flags, "-T", f"{s}/saturn.ld", "-o", f"{b}/stage.elf",
                     *(f"{s}/{f}" for f in ("crt0.s", "main.c", "cd.c", "sound.c", "best.c", "cable.c")), "-lgcc"], check=True, cwd=w)
     subprocess.run([f"{gcc}-objcopy", "-O", "binary", "-R", ".high", f"{b}/stage.elf", f"{b}/0.BIN"], check=True)
     subprocess.run([f"{gcc}-objcopy", "-O", "binary", "-j", ".high", f"{b}/stage.elf", f"{b}/1.BIN"], check=True)
@@ -169,6 +169,7 @@ def make_disc(w, out):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("games", nargs="+"); p.add_argument("--work", default="work"); p.add_argument("--out", default="disc"); p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    p.add_argument("--counts", action="store_true", help="the pause screen also says how many pictures were late, for tests")
     a = p.parse_args(); w, out = os.path.abspath(a.work), os.path.abspath(a.out); os.makedirs(w, exist_ok=True); began = time.time()
     say = lambda text: print(f"[{int(time.time() - began) // 60:3d} min] {text}", flush=True)
     say("Looking at your games"); find_programs(); g = find_games(a.games, w); find_blobs(w)
@@ -178,7 +179,7 @@ def main():
         say("Recording the Mega Drive songs"); record_mega.main(g["mega"], f"{w}/rec/mega", f"{w}/mega", a.jobs)
     except RuntimeError as e: stop(str(e))
     say("Converting pictures, roads and sound"); convert(g, w, a.jobs)
-    say("Building the program and the disc"); compile_program(w); make_disc(w, out)
+    say("Building the program and the disc"); compile_program(w, *["-DCOUNTS"] * a.counts); make_disc(w, out)
     say(f"Done: {out}/{NAME}.cue")
 
 

@@ -92,7 +92,7 @@ $("build").onclick = async () => {
   const clock = setInterval(show, 1000), progress = (a, t) => { at = a; if (t) text = `Making ${t}`; show(); }; show();
   try {
     const disc = await makeDisc(await makeFiles(progress), progress), link = (id, blob, name) => { $(id).href = URL.createObjectURL(blob); $(id).download = name; };
-    link("zip", disc.zip, "Outrunners 1.1.zip"); link("bin", disc.bin, "Outrunners 1.1.bin"); link("cue", disc.cue, "Outrunners 1.1.cue"); $("ready").hidden = false; $("ready").scrollIntoView({ block: "nearest" });
+    link("zip", disc.zip, "Outrunners 1.2.zip"); link("bin", disc.bin, "Outrunners 1.2.bin"); link("cue", disc.cue, "Outrunners 1.2.cue"); $("ready").hidden = false; $("ready").scrollIntoView({ block: "nearest" });
   } catch (e) {
     console.error(e); $("build").hidden = false; const s = e.message;
     note((/memory|allocation|RangeError/i.test(s) ? "Your browser ran out of memory. Close other tabs and programs and try again.\n" : "Sorry, the disc could not be built. You can try again, or report this on GitHub:\n") + (s.length > 700 ? s.slice(0, 200) + " … " + s.slice(-450) : s), true);
