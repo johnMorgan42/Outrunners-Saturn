@@ -44,22 +44,12 @@ def run(line):
     return r.stdout
 
 
-def find(paths):
-    """The three games among the files; '' or what is missing"""
-    import build
-    try: build.find_games(paths, W)
-    except SystemExit as e: return str(e.code).strip()
-    return ""
-
-
 def have(paths):
-    """Which of the games are among the files"""
-    import build
-    text = {}
-    try: build.find_games(paths, W); return "arcade mega racing"
-    except SystemExit as e: s = str(e.code)
-    if "is OutRunners, but" in s: return "!" + s.strip().split("/")[-1]
-    return " ".join(k for k, t in build.TITLES.items() if t not in s)
+    """Which of the games are among the files, which version of them, what is wrong with the others, and which files are parts of a game that is not complete yet"""
+    import games
+    files = [(os.path.basename(p), open(p, "rb").read()) for p in paths]; found, which, wrong = games.find(files, W)
+    keep = [k for k, (n, b) in enumerate(files) if games.is_part(n, b, found)]
+    return json.dumps({"which": which, "wrong": wrong, "keep": keep})
 
 
 def sound(name):

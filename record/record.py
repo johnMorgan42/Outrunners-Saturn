@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Record the arcade game's sounds, voices and music from the ROMs, by playing its own sound codes in MAME.
-usage: record.py orunners.zip RECDIR [JOBS]        (about 3 hours of sound, recorded some three times faster than it plays, JOBS at a time)
+usage: record.py orunners.zip (or orunnersu.zip, orunnersj.zip) RECDIR [JOBS]        (about 3 hours of sound, recorded some three times faster than it plays, JOBS at a time)
 Writes NAME.wav and NAME.log (when each code was played) for convert_sound, convert_voices, convert_radio and convert_tunes. What is already
 there is not recorded again."""
 import os, shutil, subprocess, sys, tempfile
@@ -37,17 +37,21 @@ JOBS = {
 }
 
 
+# how much further back the sound code of the main program is in each of MAME's sets
+BACK = {"orunners": 0, "orunnersu": 260, "orunnersj": 620}
+
+
 def mame():
     exe = os.environ.get("MAME") or shutil.which("mame") or shutil.which("mame", path="/usr/games:/opt/homebrew/bin:/usr/local/bin")
     if not exe: sys.exit("MAME was not found. Install it, or put its path in the environment variable MAME.")
     return exe
 
 
-def record(exe, roms, out, name):
+def record(exe, game, roms, out, name):
     script, codes, gap, *more = JOBS[name]
     with tempfile.TemporaryDirectory() as d:                                # a folder of its own: default volumes, no saved state
-        env = os.environ | {"CODES": codes, "GAP": str(gap), "SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"} | (more[0] if more else {})
-        r = subprocess.run([exe, "orunners", "-rompath", roms, "-video", "none", "-nothrottle", "-skip_gameinfo", "-samplerate", "44100",
+        env = os.environ | {"CODES": codes, "GAP": str(gap), "BACK": str(BACK[game]), "SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy"} | (more[0] if more else {})
+        r = subprocess.run([exe, game, "-rompath", roms, "-video", "none", "-nothrottle", "-skip_gameinfo", "-samplerate", "44100",
                             "-wavwrite", f"{d}/a.wav", "-autoboot_script", f"{HERE}/{script}.lua", "-autoboot_delay", "0",
                             "-cfg_directory", d, "-nvram_directory", d], cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if r.returncode or " idx " not in r.stdout: raise RuntimeError(f"MAME could not record {name}:\n{r.stdout[-2000:]}")
@@ -60,8 +64,8 @@ def main(rom, out, jobs):
     todo = [n for n in JOBS if not os.path.exists(f"{out}/{n}.wav")]
     if not todo: return
     with tempfile.TemporaryDirectory() as roms, ThreadPoolExecutor(jobs) as ex:
-        shutil.copy(rom, f"{roms}/orunners.zip")
-        futures = [ex.submit(record, exe, roms, out, n) for n in todo]
+        game = os.path.basename(rom)[:-4]; shutil.copy(rom, f"{roms}/{game}.zip")
+        futures = [ex.submit(record, exe, game, roms, out, n) for n in todo]
         try:
             for k, f in enumerate(as_completed(futures), 1): print(f"  recorded {f.result()} ({k} of {len(todo)})", flush=True)
         except BaseException:

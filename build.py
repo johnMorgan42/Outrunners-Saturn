@@ -3,25 +3,19 @@
 
 usage: python3 build.py orunners.zip "OutRunners.bin" "Virtua Racing Deluxe.bin" [--work DIR] [--out DIR] [--jobs N]
 
-orunners.zip                 the arcade game, MAME's set "orunners"
+orunners.zip                 the arcade game, MAME's set "orunners", "orunnersu" or "orunnersj"
 OutRunners.bin               the Mega Drive / Genesis version (extra songs and a jingle)
 Virtua Racing Deluxe.bin     the 32X game (the Virtua Formula car)
 
 The files are told apart by what is in them, so their order and names do not matter. The disc is written to OUT/Outrunners 1.2.bin and .cue. What was
 made on the way stays in WORK: if the build is stopped, the same command goes on where it was. See README.md for the programs it needs."""
-import argparse, glob, hashlib, os, shutil, subprocess, sys, time, urllib.request, zipfile, zlib
+import argparse, glob, hashlib, os, shutil, subprocess, sys, time, urllib.request
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 HERE = os.path.dirname(os.path.abspath(__file__)); C, T = f"{HERE}/convert", f"{HERE}/tools"
 NAME, PRODUCT = "Outrunners 1.2", "T-00001G"
-sys.path[:0] = [f"{HERE}/record"]
-
-ARCADE = {0x0205D2ED: "epr-15550.ic31", 0x84F5AD92: "epr-15620.ic37", 0xD98B765A: "epr-15621.ic40", 0x93958820: "mpr-15538.ic36", 0x219760FA: "mpr-15539.ic39",
-          0xA10D72B4: "mpr-15540.ic14", 0xA2003C2D: "mpr-15541.ic22", 0x40952374: "mpr-15542.ic15", 0x933E8E7B: "mpr-15543.ic23", 0x39E3DF45: "mpr-15544.ic10",
-          0x53DD0235: "mpr-15545.ic18", 0xE3FCC12C: "mpr-15546.ic38", 0xEDCB2A43: "mpr-15547.ic41", 0xB6470A66: "mpr-15548.ic3", 0x81D12520: "mpr-15549.ic11",
-          0x4894BC73: "mpr-15551.ic1", 0x1C4B5E73: "mpr-15552.ic2"}
-CARTRIDGES = {"5d00ad7d9dccd9067c4bd716c2ab9c0a18930ae2": "mega", "18dfdeb50780c2623e60a6587d7ed701a1cf81f1": "racing"}
-TITLES = {"arcade": "OutRunners, arcade (orunners.zip)", "mega": "OutRunners, Mega Drive", "racing": "Virtua Racing Deluxe, 32X"}
+sys.path[:0] = [f"{HERE}/record", T]
+import games
 
 # pieces of the boot header, which every Saturn disc needs
 BLOBS = "https://raw.githubusercontent.com/yaul-org/libyaul/e509124d99ac36bda2ea4149b817cecd19068277/libyaul/ip/blobs"
@@ -34,28 +28,14 @@ def stop(text): sys.exit(f"\n{text}")
 
 
 def find_games(paths, work):
-    """{arcade, mega, racing: path}, the arcade game packed again under the names of MAME"""
-    found = {}
+    """{arcade, mega, racing: path; set: the arcade game as it was}"""
+    files = []
     for path in paths:
         if not os.path.isfile(path): stop(f"There is no file {path}")
-        if zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path) as z: inside = [z.read(n) for n in z.namelist() if not n.endswith("/")]
-        else:
-            with open(path, "rb") as f: inside = [f.read()]
-        parts = {zlib.crc32(b): b for b in inside}; have = ARCADE.keys() & parts.keys()
-        for b in inside:
-            kind = CARTRIDGES.get(hashlib.sha1(b).hexdigest())
-            if kind:
-                found[kind] = f"{work}/{kind}.bin"
-                with open(found[kind], "wb") as f: f.write(b)
-        if have == ARCADE.keys():
-            found["arcade"] = f"{work}/orunners.zip"
-            with zipfile.ZipFile(found["arcade"], "w") as z:
-                for crc, name in ARCADE.items(): z.writestr(zipfile.ZipInfo(name), parts[crc])
-        elif have: stop(f"{path} is OutRunners, but not the set this needs. Missing or different: {', '.join(n for c, n in ARCADE.items() if c not in have)}")
-    missing = [TITLES[k] for k in TITLES if k not in found]
-    if missing: stop("Not found among the files you gave, or another version of it: " + "; ".join(missing) + ".\nThe README lists the checksums that are needed.")
-    return found
+        with open(path, "rb") as f: files.append((os.path.basename(path), f.read()))
+    found, which, wrong = games.find(files, work); missing = [t for k, t in games.TITLES.items() if k not in found]
+    if missing: stop("\n".join([*wrong, "Still needed: " + "; ".join(missing) + ".", "The README lists the versions that work."]))
+    print("  " + ", ".join(f"{games.TITLES[k].split(' (')[0]}: {v}" for k, v in which.items())); return found
 
 
 def find_programs():
@@ -175,7 +155,7 @@ def main():
     say("Looking at your games"); find_programs(); g = find_games(a.games, w); find_blobs(w)
     import record, record_mega
     try:
-        say("Recording the arcade game's music, voices and effects. This is by far the longest part"); record.main(g["arcade"], f"{w}/rec", a.jobs)
+        say("Recording the arcade game's music, voices and effects. This is by far the longest part"); record.main(g["set"], f"{w}/rec", a.jobs)
         say("Recording the Mega Drive songs"); record_mega.main(g["mega"], f"{w}/rec/mega", f"{w}/mega", a.jobs)
     except RuntimeError as e: stop(str(e))
     say("Converting pictures, roads and sound"); convert(g, w, a.jobs)
