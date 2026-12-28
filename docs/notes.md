@@ -6,6 +6,30 @@ Places such as 0x9DCC are addresses in the arcade's program.
 
 # 60 pictures a second (test, on a branch of its own)
 
+Second build, after the first one ran on a real Saturn (Japanese, from a Saroo; all 31 stages of the Saturn Mode, driving itself): 79065 of 81771 pictures were in time, 96.7%.
+The sprite chip was late 2512 times, the processor 253 times. Mednafen alone had promised 99.95%: a real VDP1 needs about 1.5 times as long for its dots. Two settings in a patched
+Mednafen lie on both sides of the console: 180/256 more time for each dot (2.9% late with the first build), or 150/256 more and time for the dots that are skipped when
+a sprite is made smaller (3.9%).
+
+- **FPS in the options**: 60, or 30 LOCKED, which draws as OUTRUN47 does. Kept with the other options (bit 1 of save.pad). Link play is always at 30.
+- **The swap may come late** (swap_fast): the buffers swap at the end of the blanking, so the sprite chip has until shortly before that, about 2 ms more. The next list (send_picture) and
+  the tables for the lines wait in places of their own in video memory, so nothing has to be copied in the blanking.
+- **The blanking clears** the upper 160 lines of the buffer if the sprite chip is done before it. The list then clears only the rest.
+- **thin_out**: if a picture has more dots than the chip can do in time (BUDGET), every other one of a row of cliffs or trees is left out, but only where the one before and the one
+  behind cover nearly all of it. Only at 60, and not in split screen.
+- **Pause counts the whole race** now and no longer starts again at each pause. Under the totals are the four stages with the most late pictures.
+- What lies behind the sprite lists (.far) begins at 0x060D8000 now, 16 KB more.
+
+| Late pictures in Mednafen | first build | second build |
+|---|---|---|
+| Harsher setting, start of each of the 31 stages | 3.9% (3600 fields each) | 0.19% (3000 fields each) |
+| Milder setting, Saturn Mode up to stage 29 | not tried | 55 of 75074, 16 of them from a mistake at the start that is gone now |
+| Milder setting, split screen, up to the third stage | not tried | 17 of 9039 |
+
+Not tried: this build on a real Saturn, link play.
+
+## The first build
+
 New since OUTRUN47:
 
 - **60 pictures a second in a race**, in one player, in split screen and in the demo races. Link play stays at 30: it could not be tried here.
@@ -14,8 +38,8 @@ New since OUTRUN47:
   is late, the next one catches up, so the game does not run slower. Animations, sprite colours and the text on the screen still change 30 times a second.
 - **Where the time came from**: the pads are asked in one field and read in the next (pad_ask, pad_take: 2.3 ms of waiting saved), and the music is copied in the fields without a step.
   The second SH-2 and extra memory are not used.
-- **Pause shows how it went** since the race began or since the last pause: pictures shown of those there was time for, then how often the processor (CPU) or the sprite chip (VDP1) was late.
-- game_step and what it calls are compiled for size, to make room: the program had 148 bytes left below the stage data.
+- **Pause shows how it went** since the last pause (the whole race in the second build): pictures shown of those there was time for, then how often the processor (CPU) or the sprite chip (VDP1) was late.
+- game_step and what it calls are compiled for size, to make room (no longer in the second build).
 
 Measured in Mednafen 1.29 with its full cache emulation: the car driving itself among seven rivals, about 35 seconds from the start of each of the 31 stages. The numbers are the lowest and highest stage.
 

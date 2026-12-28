@@ -257,12 +257,18 @@ typedef struct { u16 ctrl, link, pmod, colr, srca, size; s16 xa, ya, xb, yb, xc,
 #define ARROW 0x2F00
 #define cmds ((Cmd *)0x060D4000)
 static int ncmd;
+/* At 60 pictures a second the next list is copied to one half of its place in VDP1 memory while the other half is being drawn. The command at
+   0 jumps to the half that counts. So nothing needs to be copied when the buffers swap, and that can wait until late in the blanking. */
+#define HALF 187                                    /* commands in one half */
+#define LIST(n) (32 + (n) * HALF * 32)
+static int fast, list_at, table_at;                 /* fast: 60 pictures a second. list_at: the newest half, table_at: the newest table for the lines */
 static u16 timer(void)
 {
     u16 h = R8(0xFFFFFE12);
     return h << 8 | R8(0xFFFFFE13);
 }
 /* everything VDP2 needs for one frame; two, as sprites reach the screen a frame later */
+static u8 lock30;                                    /* a choice in the options: 30 pictures a second, never more */
 static int two;                                      /* split screen: each view has half the lines, drawn at half scale */
 #define VH (two ? 112 : 224)
 typedef struct { u32 line[224][2], back[224][2]; int bg_x, bg_y, near, far; } View;
@@ -289,11 +295,14 @@ static int oy, clip_now, who;                       /* first line of the view be
 static Cmd *cmd_new(int ctrl)
 {
     Cmd *c = &cmds[ncmd];
-    if (ncmd < MAXCMD) ncmd++;
-    c->ctrl = ctrl; c->link = 0; c->pmod = 0; c->colr = 0; c->grda = 0;
+    if (ncmd < (fast ? HALF - 1 : MAXCMD)) ncmd++;
+    c->ctrl = ctrl; c->link = 0; c->pmod = 0; c->colr = 0; c->grda = 0; c->pad = 0;
     return c;
 }
 
+#define CLEARED 160                                 /* lines that the blanking has time for */
+static void clear_off(void) { if (fast && !(VDP2(0x04) & 8)) VDP1(0x00) = 0; }      /* or the next blanking clears the picture again, even if it has to stay */
+static void clear_end(void) { if (fast) { while (VDP2(0x04) & 8) ; VDP1(0x00) = 0; } }      /* the same before something that takes long */
 static void list_begin(void)
 {
     Cmd *c;
@@ -301,6 +310,12 @@ static void list_begin(void)
     c = cmd_new(9); c->xc = 319; c->yc = 223;       /* system clip */
     c = cmd_new(10); c->xa = 0; c->ya = 0;          /* origin */
     c = cmd_new(4);                                 /* clear the whole frame */
+    if (fast) {                                     /* or only the lines that the blanking has no time for: swap_fast() leads to the one or the other */
+        c[-1].ctrl = 0x100A; c->ctrl = 0x1004;
+        c->link = (LIST(list_at ^ 1) + 4 * 32) >> 3;
+        c[1] = *c; c++; ncmd++;
+        c->ctrl = 4; c->xa = c->xd = 0; c->xb = c->xc = 319; c->ya = c->yb = CLEARED; c->yc = c->yd = 223; c->pmod = 0x00C0; c--;
+    }
     c->pmod = 0x00C0; c->colr = 0;
     c->xa = 0; c->ya = 0; c->xb = 319; c->yb = 0; c->xc = 319; c->yc = 223; c->xd = 0; c->yd = 223;
     c = cmd_new(8); c->xa = 0; c->ya = 0; c->xc = 319; c->yc = 223;
@@ -712,7 +727,7 @@ static int pass_sound(int code)                     /* the arcade's sound number
     return code == 0x52 ? S_CABLE : code == 0x35 ? S_TANKER : code == 0x36 ? S_TAXI : code == 0x37 ? S_PICKUP : code == 0x39 ? S_BLUE : -1;
 }
 
-COLD static void traffic_step(int seg)
+static void traffic_step(int seg)
 {
     int i, last = trail_pos >> 15;
     while (link.state != L_STAGE && next_spawn < (int)head->nspawn && spawns[next_spawn].trigger + link.join <= seg + VIEW_SEGS - 3) {
@@ -870,7 +885,7 @@ COLD static s32 drive_force(int gas, int brake, int seg)
 
 /* The arcade only has other cars when cabinets are linked, with a person in each, so how these drive is ours:
    the arcade's engine for each car, a lane, room given to whatever is ahead, and a little help to stay together. */
-COLD static void rivals_step(void)
+static void rivals_step(void)
 {
     static u32 dice = 1;
     int i, j, ahead = 1;
@@ -952,7 +967,7 @@ touch:
 }
 
 /* One arcade logic step (1/30 s). */
-COLD static void game_step(u16 pad)
+static void game_step(u16 pad)
 {
     int seg = car_pos >> 15, want = 0, gas, brake, half = road_data[seg].half, from = car_pos >> 8;
     s32 old = road_data[seg].yaw, turn, max, side, a, was;
@@ -1137,7 +1152,9 @@ static void draw_object(const Obj *o, int k)
     if (w < 1 || h < 1) return;
     if ((o->flags & 3) == 1) x -= w - 1; else if ((o->flags & 3) != 2) x -= w >> 1;
     if ((o->flags & 12) == 4) y -= h - 1; else if ((o->flags & 12) != 8) y -= h >> 1;
+    i = ncmd;
     draw_sprite(x, y, w, h, clip, (o->flags & 0xC0) >> 2, at, t);
+    if (ncmd > i) { Cmd *c = &cmds[ncmd - 1]; c->pad = 0x200 | (x + (w >> 1) > 160 + pt[k].x) << 8 | o->model; c->grda = o->seg; }     /* for thin_out() */
 }
 
 /* ------------------------------------------------------------ birds, animals, planes and balloons */
@@ -1755,7 +1772,7 @@ COLD static void pull_step(void)                   /* once per tick and player *
 }
 
 /* The car was drawn as from close by, from command I on: make it as small as it is at road point K. */
-COLD static void draw_shrunk(int i, int k)
+static void draw_shrunk(int i, int k)
 {
     s32 a = car_pos >> 8 & 127, b = 128 - a, f = ((pt[k].f * b + pt[k + 1].f * a) >> 7) << two, foot = two ? oy + 111 : 223;
     s32 x0 = 160 + (((pt[k].x + ((car_x * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((car_x * pt[k + 1].f) >> 12)) * a) >> 7);
@@ -1949,7 +1966,7 @@ static void draw_frame(View *v)
     if (who) for (i = 0; i < vh; i++) tab[i][1] += 512 << 16;
     clip_now = -1;
     }
-    if (!who) list_begin();
+    if (!who) { clear_off(); list_begin(); }
     if (stage == 26) draw_lights();
     if (!swap_now && link.state != L_STAGE && (!turn.t || turn.done)) draw_marks(vyaw16 >> 6, v->bg_y, top);     /* they belong to the first background */
     for (k = far_segs - 1; k >= 0; k--) {
@@ -1968,6 +1985,7 @@ static void draw_frame(View *v)
             draw_shrunk(i, k);
         }
     }
+    clear_off();
     if (titled == 1) {                              /* 288 by 46 */
         Cmd *c = cmd_new(0);
         c->pmod = 0x0088; c->colr = (CAR_VRAM + party->to + party->first) >> 3; c->srca = (CAR_VRAM + party->to + party->first + 32) >> 3;
@@ -2651,7 +2669,7 @@ SMALL static void radio_step(int steps)              /* 30 a second */
 
 /* The scenery that goes on behind the gate (arches under the sea, tunnels through the rock), with the lists that belong to it. The pictures are
  * in VDP1 memory and stay there until the next stage needs the room. */
-static struct { Obj obj[200]; u16 models[128][5]; Tex info[320]; u8 mips[5][128]; } old;
+static FAR struct { Obj obj[200]; u16 models[128][5]; Tex info[320]; u8 mips[5][128]; } old;
 SMALL static void link_keep(int from)
 {
     int i, n = 0, all = head->nobj;
@@ -2691,11 +2709,12 @@ SMALL static void link_step(void)
             find_lead(); last = trail_pos >> 15;
         }
         if (link.tex_read == 2 && last > GATE + 3) {             /* what still lies ahead of the old stage is kept, the rest makes room */
-            link_keep(last); nmovers = 0;
+            clear_end(); link_keep(last); nmovers = 0;
             for (i = 0; i < MAXVEH; i++) veh[i].on = 0;
             cd_begin(link.next, 0, (void *)STAGE_MEM); link.state = L_STAGE;
         }
     } else if (link.state == L_STAGE && !cd_step() && last > link.old + 1) {
+        clear_end();
         for (i = 0; i < LINK_MAX; i++) link_none[i] = 0;
         if (two) pair_info(); else for (i = 0; i < 512; i++) tex_at[i] = 0;
         stage_lists(); load_next = load_done = next_spawn = 0;
@@ -3550,12 +3569,12 @@ COLD static int name_step(int now, int pad)
 
 SMALL static void menu(int songs)
 {
-    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "PLAYERS", "SOUND TEST", "START THE RACE" };
+    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "PLAYERS", "FPS", "SOUND TEST", "START THE RACE" };
     enum { TITLE, CARS, GEARS, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
     static u8 loaded, players;                      /* 0: one, 1: split screen, 2: link cable */
     int calls = 0, welcome = 0, told = 0;           /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
-    int i, row = 5, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
+    int i, row = 6, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
     video_init();
     set_fade(255);
     music_play(T_NONE);
@@ -3571,7 +3590,7 @@ SMALL static void menu(int songs)
     copy32(VDP1_VRAM + 0x4000, RING(7), RING_AT[8]);
     if (way_new) copy32(VDP1_VRAM + CLOSE_TEX, CLOSE(7), CLOSE_AT[8]);
     if (!loaded) {
-        loaded = 1; save_load(); tour = save.pad & 1;
+        loaded = 1; save_load(); tour = save.pad & 1; lock30 = save.pad >> 1 & 1;
         manual = save.manual; easy = save.easy; players = save.two > 2 ? 0 : save.two; two = players == 1; chosen = save.by; chosen2 = save.by2;
 #ifdef NINTH_TEST                                    /* test: 1 alone, 2 in split screen */
         chosen = 8; chosen2 = 8; players = two = NINTH_TEST > 1; tour = manual = 0;
@@ -3668,9 +3687,9 @@ SMALL static void menu(int songs)
             if (net.in.dice == net.out.dice) net.out.dice += timer();
             net_tell(C_CALL);
             if (calls > 60 && (net.in.flags & F_HEARD)) break;
-            if (now & P_B) { cable_close(); clear_rows(8, 20); at = OPTIONS; }
+            if (now & P_B) { cable_close(); clear_rows(6, 20); at = OPTIONS; }
         } else if (at == SOUNDS) {
-            if (sound_test(now, songs)) { clear_rows(8, 20); at = OPTIONS; }
+            if (sound_test(now, songs)) { clear_rows(6, 20); at = OPTIONS; }
         } else if (at == CARS) {
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
@@ -3679,31 +3698,32 @@ SMALL static void menu(int songs)
         } else if (at == GEARS) {                   /* as in the arcade: left or right, then the pedal */
             i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : manual;
             if (i != manual) { manual = i; board.step = 0; }
-            if (now & (P_START | P_A | P_C)) { at = OPTIONS; dim = 190; row = 5; }
+            if (now & (P_START | P_A | P_C)) { at = OPTIONS; dim = 190; row = 6; }
             if (now & P_B) at = CARS;
         } else {
-            if (now & P_DOWN) row = (row + 1) % 6;
-            if (now & P_UP) row = (row + 5) % 6;
-            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 4 && now & (P_A | P_C) ? 1 : 0;
+            if (now & P_DOWN) row = (row + 1) % 7;
+            if (now & P_UP) row = (row + 6) % 7;
+            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 5 && now & (P_A | P_C) ? 1 : 0;
             if (i && row == 0) tour ^= 1;
             if (i && row == 1) easy ^= 1;
             if (i && row == 2 && songs) { music = (music + songs + i) % songs; }
             if (i && row == 3) { players = (players + 3 + i) % 3; two = players == 1; }
+            if (i && row == 4) lock30 ^= 1;
             if (players == 2) tour = 0;             /* the cable knows only forks */
-            for (i = 0; i < 6; i++) {
-                int y = 8 + 2 * i;
+            for (i = 0; i < 7; i++) {
+                int y = 6 + 2 * i;
                 hud_print(5, y, i == row ? ">" : " "); hud_print(7, y, label[i]);
-                if (i < 4) {
+                if (i < 5) {
                     hud_print(16, y, "                        ");
-                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy ? "EASY" : "ARCADE" : i == 3 ? players == 2 ? "2, LINK CABLE" : two ? "2, SPLIT SCREEN" : "1" : song[music]);
+                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy ? "EASY" : "ARCADE" : i == 3 ? players == 2 ? "2, LINK CABLE" : two ? "2, SPLIT SCREEN" : "1" : i == 4 ? lock30 || players == 2 ? "30, LOCKED" : "60" : song[music]);
                 }
             }
             tour_best();
-            if (row == 4 && now & (P_A | P_C)) { clear_rows(8, 20); at = SOUNDS; test.tune = T_NONE; continue; }
-            if ((now & P_START) || (row == 5 && now & (P_A | P_C))) {
+            if (row == 5 && now & (P_A | P_C)) { clear_rows(6, 20); at = SOUNDS; test.tune = T_NONE; continue; }
+            if ((now & P_START) || (row == 6 && now & (P_A | P_C))) {
                 if (!players) break;
                 if (players == 2) {
-                    clear_rows(8, 20); at = CALLING; calls = 0;
+                    clear_rows(6, 20); at = CALLING; calls = 0;
                     net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;
                     net.out.dice = (net.out.dice + 1) * 1103515245 + (timer() << 8) + t;
                     cable_open();
@@ -3712,13 +3732,13 @@ SMALL static void menu(int songs)
                     continue;
                 }
                 at = SECOND; dim = 0;
-                clear_rows(8, 20);
+                clear_rows(6, 20);
                 hud_print(10, 1, "PLAYER 2, PICK A CAR"); continue;
             }
-            if (now & P_B) { at = GEARS; board.t = 26; board.step = 8; dim = 0; clear_rows(8, 20); }
+            if (now & P_B) { at = GEARS; board.t = 26; board.step = 8; dim = 0; clear_rows(6, 20); }
         }
     }
-    save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour;
+    save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour | lock30 << 1;
     save_store();                                   /* the options too, if they changed */
     entry[0].ticks = entry[1].ticks = 0;
     if (at == CALLING) {                            /* the same car twice: the guest takes the next one */
@@ -3837,27 +3857,37 @@ SMALL static void demo_hud(void)
     hud_print(9, 22, t & 16 || t > DEMO_END + 8 ? "                     " : "TURN THE IGNITION KEY");
 }
 
-static struct { int shown, fields, cpu, vdp1; } pace;        /* since the last pause: pictures, 1/60 s, and how often which chip was late */
+static FAR struct { int shown, fields, cpu, vdp1; u16 late[31]; } pace;       /* since the race began: pictures, 1/60 s, how often which chip was late, and 1/60 s lost in each stage */
 
 /* Start during a race, on either pad. Returns 1 to leave the race. Everything stands still: the picture stays, darker. */
 COLD static int pause_race(void)
 {
-    enum { X = 10, Y = 10, W = 20, H = 10 };
+    enum { X = 10, Y = 10, W = 20, H = 13 };
     u32 under[W * H];                               /* what the plates of the race have there */
     int i, leave = 0;
     u16 old = 0xFFFF, now;
+    while (VDP2(0x04) & 8) ;
+    VDP1(0x00) = 0;                                 /* no clearing: the picture stays */
     sound_quiet(); say_stop();
     music_pause(0);
     for (i = 0; i < W * H; i++) { under[i] = *HUD_AT(X + i % W, Y + i / W); *HUD_AT(X + i % W, Y + i / W) = HUD_BLANK; }
     set_fade(130);
     hud_print(17, 11, "PAUSE");
-    {   /* pictures shown of those there was time for, and who was late: the processor or the sprite chip */
-        char b[24], *p = put_num(b, pace.shown, 5, ' ');
+    {   /* pictures shown of those there was time for, who was late: the processor or the sprite chip, and the four worst stages */
+        char b[24], *p = put_num(b, pace.shown, 6, ' ');
+        int k, below = 0x10000 << 5;
         for (i = 0; i < 4; i++) *p++ = " OF "[i];
-        p = put_num(p, pace.fields, 5, ' '); *p = 0; hud_print(12, 17, b);
+        p = put_num(p, pace.fields, 6, ' '); *p = 0; hud_print(12, 17, b);
         p = put_num(b, pace.cpu, 5, ' '); *p = 0; hud_print(10, 18, "CPU"); hud_print(13, 18, b);
         p = put_num(b, pace.vdp1, 5, ' '); *p = 0; hud_print(20, 18, "VDP1"); hud_print(24, 18, b);
-        pace.shown = pace.fields = pace.cpu = pace.vdp1 = 0;
+        for (k = 0; k < 4; k++) {
+            int most = 0;
+            for (i = 0; i < 31; i++) { int v = pace.late[i] << 5 | i; if (pace.late[i] && v < below && v > most) most = v; }
+            if (!most) break;
+            below = most;
+            p = put_num(b, course[most & 31].at, 2, ' '); *p = 0; hud_print(10, 19 + k, b); hud_print(13, 19 + k, course[most & 31].name);
+            p = put_num(b, most >> 5, 4, ' '); *p = 0; hud_print(26, 19 + k, b);
+        }
     }
     for (;;) {
         hud_print(13, 13, leave ? "  CARRY ON     " : "> CARRY ON     ");
@@ -3892,7 +3922,114 @@ SMALL static void say_race(void)
     else if (!over && !finished) { over = 1; music_play(T_NONE); say_line((void *)SAY_MEM, SAY_OVER, timer()); }
 }
 
-SMALL static void game(void)
+/* Only at 60 pictures a second, and only where the sprite chip would be late: rows of cliffs or trees stand behind each other. Every other one
+   can go if the one before it and the one behind it cover nearly all of its place. Which ones depends on their place on the road, or they
+   would flicker. */
+#ifndef BUDGET
+#define BUDGET 185000                               /* what the chip gets done in time, in dots */
+#endif
+#ifndef SHOWS
+#define SHOWS 1200                                  /* dots that may change where one is left out, and where that is not enough */
+#define SHOWS_MORE 3000
+#endif
+typedef struct { int x0, y0, x1, y1; } Part;
+static int dots(const Part *p) { return p->x1 < p->x0 || p->y1 < p->y0 ? 0 : (p->x1 - p->x0 + 1) * (p->y1 - p->y0 + 1); }
+
+static int part_of(const Cmd *c, Part *b)           /* what is on the screen */
+{
+    int kind = c->ctrl & 15;
+    b->x0 = c->xa; b->y0 = c->ya;
+    if (kind == 0) { b->x1 = b->x0 + (c->size >> 8) * 8 - 1; b->y1 = b->y0 + (c->size & 255) - 1; }
+    else { b->x1 = c->xc; b->y1 = c->yc; }
+    if (b->x0 < 0) b->x0 = 0;
+    if (b->y0 < 0) b->y0 = 0;
+    if (b->x1 > 319) b->x1 = 319;
+    if (b->y1 > 223) b->y1 = 223;
+    return kind > 4 ? 0 : dots(b);
+}
+
+static Part both(const Part *a, const Part *b)
+{
+    Part p;
+    p.x0 = a->x0 > b->x0 ? a->x0 : b->x0; p.x1 = a->x1 < b->x1 ? a->x1 : b->x1;
+    p.y0 = a->y0 > b->y0 ? a->y0 : b->y0; p.y1 = a->y1 < b->y1 ? a->y1 : b->y1;
+    return p;
+}
+
+static void thin_out(void)
+{
+    static int lean, more;                          /* pictures for which it goes on */
+    struct { int kind; Cmd *c; Part near, at; } row[8];     /* the newest of each kind, and the one before it */
+    int i, k, n = 0, sum = 0, saved = 0, size;
+    for (i = 3; i < ncmd; i++) {
+        Part b;
+        sum += 100;
+        if ((k = part_of(&cmds[i], &b))) sum += k + (b.y1 - b.y0) * 8;
+    }
+    if (sum > BUDGET) lean = 90; else if (lean && sum < BUDGET - BUDGET / 8) lean--;
+    if (!lean) { more = 0; return; }
+    for (i = ncmd - 1; i > 3; i--) {                /* from near to far */
+        Cmd *c = &cmds[i], *was;
+        Part b, p, q;
+        if (!c->pad || !part_of(c, &b)) continue;
+        for (k = 0; k < n && row[k].kind != c->pad; k++) ;
+        if (k == n) { if (n < 8) { row[n].kind = c->pad; row[n].c = 0; row[n++].at = b; } continue; }
+        was = row[k].c;                             /* stands between NEAR and this one; 0: nothing before it */
+        if (was && (size = dots(&row[k].at)) > 1000) {
+            int d = c->grda - was->grda;
+            p = both(&row[k].at, &row[k].near); q = both(&row[k].at, &b);
+            size -= dots(&p) + dots(&q); p = both(&p, &q); size += dots(&p);
+            if (d > 0 && was->grda / d & 1 && size < (more ? SHOWS_MORE : SHOWS)) {
+                was->ctrl |= 0x4000; saved += dots(&row[k].at) + (row[k].at.y1 - row[k].at.y0) * 8;
+                row[k].at = row[k].near;            /* NEAR stays the one before it */
+                c = 0;                              /* and this one stays */
+            }
+        }
+        row[k].near = row[k].at; row[k].at = b; row[k].c = c;
+    }
+    if (sum - saved > BUDGET) more = 90; else if (more && sum < BUDGET) more--;
+}
+
+/* 60 pictures a second: the newest list and lines go to where nothing is being shown or drawn from. */
+#define TABLE(n) (LINETAB + (n) * 0x2000 + ((n) > 1) * 0x2000)       /* the sky's colours lie between */
+COLD static void send_picture(const View *v)
+{
+    if (!fast) return;
+    if (!two) thin_out();
+    list_at ^= 1; table_at = table_at == 2 ? 0 : table_at + 1;
+    copy32(VDP1_VRAM + LIST(list_at), cmds, ncmd * 32);
+    copy32(VDP2_VRAM + TABLE(table_at), v->line, sizeof v->line);
+    if (two) copy32(VDP2_VRAM + TABLE(table_at) + 0x1000, v->back, sizeof v->back);
+}
+
+/* Waits until the sprite chip is done, and swaps. If it is done before the blanking, the buffer is cleared for nothing during the blanking.
+   If not, there is still time for the swap during most of it, but then the list has to clear the buffer. Returns the fields since *LAST. */
+#define ROOM 380                                    /* of the 519 timer ticks of a blanking */
+COLD static int swap_fast(int drawing, u16 *last)
+{
+    int t, n, clean = 0, ready, blank = 1, was, late = (u16)(timer() - *last) >= FIELD + ROOM;       /* late: the processor was */
+    for (;;) {
+        was = blank; blank = VDP2(0x04) & 8;
+        t = (u16)(timer() - *last); n = t / FIELD; t -= n * FIELD;
+        ready = !drawing || VDP1(0x10) & 2 || n > 15;
+        if (!blank) {
+            if (ready && !clean && !link.state && t > FIELD / 4 && t < FIELD - 150) { VDP1(0x00) = 8; VDP1(0x02) = 3; clean = 1; }
+            continue;
+        }
+        if (t > FIELD / 2) n++;                     /* the timer and the fields do not quite agree: */
+        if (!was || t > FIELD / 2) *last += t - (t > FIELD / 2) * FIELD, t = 0;      /* the blanking begins now */
+        if (!n) continue;
+        if (clean) break;
+        if (ready && t < ROOM) { VDP1(0x02) = 3; break; }
+    }
+    R16(VDP1_VRAM + LIST(list_at) + 32 + 2) = (LIST(list_at) + (clean ? 3 : 2) * 32) >> 3;
+    R16(VDP1_VRAM + 2) = LIST(list_at) >> 3; R16(VDP1_VRAM) = 0x5000;
+    *last = timer() - t;
+    if (n > 1) { if (late) pace.cpu++; else pace.vdp1++; }
+    return n;
+}
+
+COLD static void game(void)
 {
     u16 pad, old_pad = 0, old_pad2 = 0, last, now;
     int songs, cur = 0, i, due = 0, steps, drawing = 0, next = 0, fresh = 1, slowest;
@@ -3939,6 +4076,8 @@ SMALL static void game(void)
     if (two) entry[1] = entry[0], entry[1].ticks += 40;
 #endif
 from_title:
+    while (VDP2(0x04) & 8) ;
+    VDP1(0x00) = 0; fast = 0;
     net_leave();
     menu(songs);
     next = demo_on ? demo_start() : 0;
@@ -3954,6 +4093,7 @@ new_stage:
 #ifdef START_AT                                     /* test: from the menu into this stage (START_AT=test_at[0]: patched into the program, see ends.sh) */
     if (!demo_on) { next = START_AT; time_left = 3000; time_up = 0; tick = 1; }
 #endif
+    fast = 0;
     load_stage(next);
     game_reset();
     if (demo_on) { while (!cd_load("DEMO.BIN", (void *)DEMO_MEM, 0)) ; speed = 40000; time_up = extended = 0; }
@@ -3968,12 +4108,12 @@ new_stage:
 #endif
     if (!two) stream_textures(0, 1 << 20);
     number_load(); lap_load(); if (go_wait) flag_load(); copy32(VDP1_VRAM + ARROW, arrow_data, 1440 + 96);
-    due = 0; fresh = 1; drawing = 0; fade = 255; slowest = linked ? 2 : 1; pace.shown = pace.fields = pace.cpu = pace.vdp1 = 0; keep_places(); cur = 0; mix.count = 0; effects_reset(); movers_reset();
+    due = 0; fresh = 1; drawing = 0; fade = 255; fast = !linked && !lock30; slowest = fast ? 1 : 2; if (!stage || demo_on) { pace.shown = pace.fields = pace.cpu = pace.vdp1 = 0; for (i = 0; i < 31; i++) pace.late[i] = 0; } if (fast) VDP1(0x0A) = 0x5000 | (CLEARED - 1); keep_places(); cur = 0; mix.count = 0; effects_reset(); movers_reset();
 #ifdef GOAL                                         /* test: the colours that the sky has by then */
     find_lead(); for (i = 0; i < 100; i++) { fade_colours(); fade_show(); }
 #endif
-    draw_both(&frame_tab[0]);
-    draw_both(&frame_tab[1]);
+    draw_both(&frame_tab[0]); send_picture(&frame_tab[0]);
+    draw_both(&frame_tab[1]); send_picture(&frame_tab[1]);
     if (songs > 0) {
         music_play(demo_on || go_wait ? T_NONE : song_file(music, stage)); radio_tune();
         ticker[0].phase = ticker[1].phase = 0;
@@ -3981,23 +4121,27 @@ new_stage:
     }
     if (stage) sound_play(S_STAGE);
     last_speed = speed; foe.last_speed = foe.speed;
+    if (fast) { while (VDP2(0x04) & 8) ; while (!(VDP2(0x04) & 8)) ; }      /* swap_fast() counts from the beginning of a blanking */
     last = timer();
     for (;;) {
         const View *v;
         /* wait for the sprite chip, then swap at the next vertical blank */
-        if ((u16)(timer() - last) >= slowest * FIELD) pace.cpu++;
+        if (fast) { now = last; i = swap_fast(drawing, &now); }
         else {
+            if ((u16)(timer() - last) >= 2 * FIELD) pace.cpu++;
+            else {
+                for (i = 0; drawing && !(VDP1(0x10) & 2) && i < 400000; i++) ;
+                if ((u16)(timer() - last) >= 2 * FIELD) pace.vdp1++;
+            }
             for (i = 0; drawing && !(VDP1(0x10) & 2) && i < 400000; i++) ;
-            if ((u16)(timer() - last) >= slowest * FIELD) pace.vdp1++;
+            while ((u16)(timer() - last) < FIELD + FIELD / 4) ;     /* never faster than 30 fps */
+            while (VDP2(0x04) & 8) ;
+            VDP1(0x02) = 3;
+            while (!(VDP2(0x04) & 8)) ;
+            now = timer();
+            i = ((u16)(now - last) + FIELD / 2) / FIELD;
         }
-        for (i = 0; drawing && !(VDP1(0x10) & 2) && i < 400000; i++) ;
-        while ((u16)(timer() - last) < slowest * FIELD - FIELD * 3 / 4) ;       /* 60 pictures a second, 30 over the cable */
-        while (VDP2(0x04) & 8) ;
-        VDP1(0x02) = 3;
-        while (!(VDP2(0x04) & 8)) ;
-        now = timer();
-        i = ((u16)(now - last) + FIELD / 2) / FIELD;
-        due += i; pace.fields += i; pace.shown += slowest;       /* due: fields that the game is behind, -1: half a step ahead */
+        due += i; pace.fields += i; pace.shown += i < slowest ? i : slowest; if (i > slowest) pace.late[stage] += i - slowest;      /* due: fields that the game is behind, -1: half a step ahead */
         dbg[0] = ((u16)(now - last) + FIELD / 2) / FIELD;               /* fields per frame */
         if (dbg[0] > slowest && tick > 5) dbg[1]++;               /* late frames so far */
         dbg[2] = car_pos >> 15;
@@ -4005,10 +4149,12 @@ new_stage:
 
         /* the sprites now on screen are from the frame before the newest one */
         v = &frame_tab[cur ^ 1];
-        copy32(VDP2_VRAM + LINETAB, v->line, sizeof v->line);
+        i = fast ? TABLE(table_at ? table_at - 1 : 2) : LINETAB;
+        if (!fast) copy32(VDP2_VRAM + LINETAB, v->line, sizeof v->line);
+        VDP2(0xA0) = i >> 17; VDP2(0xA2) = (i >> 1) & 0xFFFF;
         if (two) {                                  /* each half of the screen has its own bit of background */
-            copy32(VDP2_VRAM + LINETAB + 0x1000, v->back, sizeof v->back);
-            VDP2(0xA4) = (LINETAB + 0x1000) >> 17; VDP2(0xA6) = ((LINETAB + 0x1000) >> 1) & 0xFFFF; VDP2(0x9A) = 0x0606;
+            if (!fast) copy32(VDP2_VRAM + LINETAB + 0x1000, v->back, sizeof v->back);
+            VDP2(0xA4) = (i + 0x1000) >> 17; VDP2(0xA6) = ((i + 0x1000) >> 1) & 0xFFFF; VDP2(0x9A) = 0x0606;
             VDP2(0x80) = 0; VDP2(0x84) = 0;
         }
         else { VDP2(0x80) = v->bg_x & 1023; VDP2(0x84) = v->bg_y; }
@@ -4020,7 +4166,7 @@ new_stage:
             if (fade > 255) fade = 255;
             set_fade(fade);
         }
-        copy32(VDP1_VRAM, cmds, ncmd * 32);
+        if (!fast) copy32(VDP1_VRAM, cmds, ncmd * 32);
         if (fresh) { if (link.state < L_STAGE) { fade_show(); effects_show(); } turn_show(v); }      /* what the last step has changed */
         if (!two && fresh) car_colours((speed && beat & 2 ? 1 : 0) + (braking ? 2 : 0));
         VDP1(0x04) = 2;                             /* draws when the buffers swap, as blanking ends */
@@ -4032,13 +4178,14 @@ new_stage:
             if (!go_wait) music_step();
             fresh = 0; again = 1; pull_was = pull; foe_pull_was = foe.pull; go_was = go_wait;
             cur ^= 1;
-            draw_both(&frame_tab[cur]);
+            draw_both(&frame_tab[cur]); send_picture(&frame_tab[cur]);
             continue;
         }
         i = pads_asked; pad = i ? pad_take() : pad_read(); again = 0;
+        clear_off();
         if (demo_on) {
             u16 now = pad | pads[1];
-            if ((now & ~old_pad) || (demo.t > DEMO_END && fade == 255)) { demo_end(); goto from_title; }
+            if ((now & ~old_pad) || (demo.t > DEMO_END && fade == 255)) { clear_end(); demo_end(); goto from_title; }
             old_pad = now; pad = 0; time_left = 9000; autodrive = 1;
         }
         if (DRIVES(pad, old_pad)) autodrive ^= 1;
@@ -4141,6 +4288,7 @@ new_stage:
         if (due < 0) halfway(1); else { pull_was = pull; foe_pull_was = foe.pull; go_was = go_wait; }
         draw_both(&frame_tab[cur]);
         if (due < 0) halfway(0);
+        send_picture(&frame_tab[cur]);
         dbg[3] = (u16)(timer() - last);            /* processor time used, of 7000 */
 #ifdef MOSTCMD
         { static int most; if (ncmd > most) most = ncmd; dbg[3] = most; }
@@ -4160,7 +4308,7 @@ after_race:
 int main(void)
 {
     R8(0xFFFFFE10) = 1; R8(0xFFFFFE16) = 2;         /* free-running timer, clock / 128 */
-    fill32(0x060DC000, 0, 0x4000);                  /* FAR */
+    fill32(0x060D8000, 0, 0x8000);                  /* FAR */
     cd_init();
     while (!cd_load("1.BIN", (void *)0x060E0000, 0)) ;
     game();

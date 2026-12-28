@@ -8,6 +8,7 @@ SECTIONS {
   __bss_end = .;
   .high 0x060E0000 : { *(.high) . = ALIGN(4); }     /* 1.BIN */
   ASSERT(SIZEOF(.high) < 0xC000, "1.BIN runs into the announcer")
-  .far 0x060DC000 (NOLOAD) : { *(.far) }            /* behind the sprite lists, main() clears it */
+  .far 0x060D8000 (NOLOAD) : { *(.far) }            /* behind the sprite lists, main() clears it */
+  ASSERT(SIZEOF(.far) < 0x8000, "too much behind the sprite lists")
   ASSERT(__bss_end < 0x06018000, "program runs into the stage data")
 }

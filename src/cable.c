@@ -1,5 +1,6 @@
 /* The link cable (HSS-0107): the serial port of the first SH-2, 8 bits, no parity, 1 stop bit, about 105000 bits a second.
  * Its two DMA channels carry the bytes, so that none is lost while a frame is worked out. No interrupts. */
+#pragma GCC optimize("Os")                         /* 0.BIN has little room */
 #include "types.h"
 #include "cable.h"
 
