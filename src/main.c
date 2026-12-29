@@ -3834,13 +3834,20 @@ SMALL static int name_step(int now, int pad)
     return 0;
 }
 
+SMALL static void say_car(int n, int gears)          /* its name, and then the line for the gear boards; Virtua Formula has no name line */
+{
+    if (n < 8) { say_line((void *)SAY_MEM, SAY_CARS + n, timer()); if (gears) say_then(SAY_GEARS); }
+    else if (gears) say_line((void *)SAY_MEM, SAY_GEARS, timer());
+    else say_stop();
+}
+
 SMALL static void menu(int songs)
 {
     static const char PICK_CAR[] = "PLAYER 2, PICK A CAR", PICK_GEARS[] = "PLAYER 2, PICK GEARS", NO_TITLE[] = "                    ";
     static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "PLAYER 1", "PLAYER 2", "SOUND TEST", "START THE RACE" };
     enum { TITLE, MODE, CARS, GEARS, POSE, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
     static u8 loaded;
-    int calls = 0, welcome = 0, told = 0;           /* welcome: fields until the announcer says it */
+    int calls = 0, welcome = 0, told = 0, talk = 0, leaving = 0;  /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
     int i, row = 7, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
     video_init();
@@ -3894,7 +3901,9 @@ SMALL static void menu(int songs)
         if (want == 4) still_record();
         if (want == 5) still_name();
         now = menu_press(&old);
-        say_step(timer());
+        talk = say_step(timer());
+        if (now & P_B) leaving = 0;
+        if (leaving) { if (!talk || now & (P_START | P_A | P_C)) break; now = 0; }  /* the race, once the announcer is done; a button cuts him short */
         if (welcome && !--welcome) say_line((void *)SAY_WIDE, SAY_WELCOME, timer());
         if (at == ROUTES && close.part == 4 && !told) { told = 1; say_line((void *)SAY_WIDE, SAY_MEET, timer()); say_then(SAY_SAME); }
         if (want == 3 || want == 0 || at >= NAMING) ring_show(want == 3 || (want && close.part == 2));
@@ -3955,8 +3964,7 @@ SMALL static void menu(int songs)
             if (now & P_LEFT) chosen2 = (chosen2 + CARS_ALL - 1) % CARS_ALL;
             if (now & (P_START | P_A | P_C)) {          /* the driver comes from the other side */
                 at = GEARS; board.t = board.away = 0; board.step = manual2 ? 8 : 0; hud_print(10, 1, PICK_GEARS);
-                if (chosen2 < 8) say_line((void *)SAY_MEM, SAY_CARS + chosen2, timer());
-                say_then(SAY_GEARS);
+                say_car(chosen2, 0);
             }
             if (now & P_B) { at = OPTIONS; second = 0; dim = 190; hud_print(10, 1, NO_TITLE); }
         } else if (at == CALLING) {
@@ -3973,18 +3981,23 @@ SMALL static void menu(int songs)
         } else if (at == CARS) {
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
-            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; if (chosen < 8) say_line((void *)SAY_MEM, SAY_CARS + chosen, timer()); say_then(SAY_GEARS); }
+            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; say_car(chosen, players != 1); }
             if (now & P_B) { at = MODE; welcome = 0; say_stop(); mode.wait = 4; }
         } else if (at == GEARS) {                   /* as in the arcade: left or right, then the pedal */
             i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : board.manual;
             if (i != board.manual) { if (second) manual2 = i; else manual = i; board.step = board.away = 0; }
-            if (now & (P_START | P_A | P_C)) { at = POSE; board.t = 32; if (second) hud_print(10, 1, NO_TITLE); }
+            if (now & (P_START | P_A | P_C)) {
+                at = POSE; board.t = 32;
+                if (second) {                       /* two players hear about Sega once, when all is chosen, as in the arcade */
+                    hud_print(10, 1, NO_TITLE);
+                    if (talk) say_then(SAY_GEARS); else say_line((void *)SAY_MEM, SAY_GEARS, timer());
+                }
+            }
             if (now & P_B) { at = second ? SECOND : CARS; if (second) hud_print(10, 1, PICK_CAR); }
         } else if (at == POSE) {                    /* nothing in front of it until his cap has jumped three times, and a quarter of a second more; a button skips that */
-            if (now & P_B) { at = GEARS; if (second) hud_print(10, 1, PICK_GEARS); }
+            if (now & P_B) { at = GEARS; if (second) { hud_print(10, 1, PICK_GEARS); say_stop(); } }
             else if (now & (P_START | P_A | P_C) || board.t >= 32 + POSE_TIME) {
-                if (second) break;                  /* the race */
-                at = OPTIONS; dim = 190; row = 7;
+                if (second) leaving = 1; else if (!leaving) { at = OPTIONS; dim = 190; row = 7; }
             }
         } else {
             if (now & P_DOWN) row = (row + 1) & 7;
@@ -4009,7 +4022,7 @@ SMALL static void menu(int songs)
             tour_best();
             if (row == 6 && now & (P_A | P_C)) { clear_rows(6, 22); at = SOUNDS; test.tune = T_NONE; continue; }
             if ((now & P_START) || (row == 7 && now & (P_A | P_C))) {
-                if (!players) break;
+                if (!players) { if (!talk) break; leaving = 1; at = POSE; dim = 0; clear_rows(6, 22); continue; }
                 if (players == 2) {
                     clear_rows(6, 22); at = CALLING; calls = 0;
                     net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;

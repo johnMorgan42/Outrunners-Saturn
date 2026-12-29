@@ -51,6 +51,10 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Memory: POSE.BIN lies at STAGE_MEM + 0x63800, right behind the best times' pictures (STILL_FILE, moved closer together) and up to SAYB.BIN. It is 42516 bytes, and 43008 is all there is.
 - Player 2 has the gear boards and the pose too, after picking a car, with the second pad and in the yellow shirt; then the race loads. Until now player 2 got player 1's gears. In the arcade each player chooses as
   well, on a screen of their own. In a race `gear` says it for each car: 0 is automatic. The choice is kept in bit 7 of save.pad, which older discs leave alone.
+- The announcer's line about Sega (SAY_GEARS, 2.64 s) is no longer cut off by the loading screen. menu() waits for say_step() to say that nobody speaks (`leaving`), with the scene moving and uncovered; Start, A
+  or C once more skips it, and B still goes back. In split screen it is said once, when player 2 has chosen the gears, and the race follows about a second after the pose. The arcade also says it once, after the
+  choices, and lets it run until the race comes. In one player it still comes after the car's name; 1.2 cut it there too if the race was started quickly. Virtua Formula has no name line, so its Sega line comes
+  at once. Link play is unchanged: the line can still be cut there.
 - The page's list of files and converters (web/jobs.js, web/worker.js) knows POSE.BIN, but web/program is still that of 1.2 and has to be built again for 1.3.
 
 Tested in Mednafen: all nine cars with both gearboxes; back from the pose and from the options; split screen with all four mixes of gears, with changing up in the race and going back from every step; after the records between the demos and after a race, whose files lie next to POSE.BIN in memory.
