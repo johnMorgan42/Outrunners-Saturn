@@ -6,7 +6,7 @@ def boot_header(size, blobs, product):
     """SIZE: that of 0.BIN, the program"""
     f = lambda s, n: s.encode().ljust(n)[:n]
     ip = (f("SEGA SEGASATURN ", 16) + f("SEGA TP HOMEBREW", 16) + f(product, 10) + f("V1.200", 6) + f("20261224", 8)
-          + f("CD-1/1", 8) + f("JTUBKAEL", 10) + f("", 6) + f("J", 16) + f("OUTRUNNERS 1.2", 112) + bytes(16))
+          + f("CD-1/1", 8) + f("JTUBKAEL", 10) + f("", 6) + f("JES", 16) + f("OUTRUNNERS 1.2", 112) + bytes(16))
     assert len(ip) == 0xE0
     blob = b"".join(open(f"{blobs}/{n}.bin", "rb").read() for n in ("sys_sec", "sys_arej", "sys_aret", "sys_areu", "sys_aree", "sys_init"))
     # last instruction block: fetch the load address from the header and jump there

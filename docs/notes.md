@@ -22,6 +22,21 @@ Places such as 0x9DCC are addresses in the arcade's program.
   - Tested in Mednafen set to Europe and North America: a race that drives itself gets to the same segment with the same time left after 71.3 s on both, and every stage of a whole race takes as long
     to about 0.1 s where the car does not crash in only one of them. Also split screen, 30 locked, the finish, the map, the name entry, the records, two demo races, the song's speed, and link play between
     one console of 50 Hz and one of 60. The 60 Hz pictures are those of 1.2, but for a single line in 4 of 983, where text or colours change while the line is drawn. Not tested: a real 50 Hz Saturn.
+## 3D Control Pad and Arcade Racer
+
+- **What they send** (Sega's STN-38 and STN-43). Arcade Racer: kind 13h, two bytes of buttons and the wheel, 0 left, 127 middle, 255 right. Its paddles are Up (left) and Down (right), left and right are pressed from 15 degrees on, it
+  has no L or R, and no pedals. 3D Control Pad with the switch at the circle: kind 16h, two bytes of buttons, stick across and down (128 in the middle), right trigger, left trigger (0 to 255). Its triggers press L and R as well, so
+  those must not change the song. With the switch at the cross it says it is an ordinary pad (02h). Before this, the wheel's paddles were accelerator and brake.
+- **What the arcade does with its own** (0xA0A0, then 0xA1A3 to 0xA264): the wheel goes through a table of 32 steps for each car, first pointer in the lists at 0xADCC, with no delay. The accelerator goes through 0xABCB: -32 (engine
+  braking) up to 127, 0 at a quarter of the way. The brake goes through 0xACCB, the same without the part below 0, times the car's own strength (0x1C in its list), and while it is down the accelerator counts as 0.
+  Tyres slide when speed times turn passes 0x20 in the list. All this is in main.c now (wheel_want, pedal, sliding, drive_force), for these two controllers only.
+- **An ordinary pad drives exactly as before**: the same presses gave the same speed, place and turn in 1019 pictures of 1.2 and of this. Its brake button is stronger than the arcade's pedal (900 a tick; the
+  arcade's yellow car has 400, the pink one 200, the most is 990). The triggers, the 3D pad's B and the wheel's Z and Y have the arcade's strength.
+- pad_race() turns the buttons of both into those of a pad, for races only. In the menus pad_take() makes a cross of the stick. The words beside the start lights name the buttons of the controller that is plugged in.
+- Compared by playing the same movements into MAME and Mednafen (blue car, automatic): 44163 in the arcade and 43810 here after 8 seconds, 20622 and 19908 after a long brake, and the same swings from side to side.
+  Mednafen's 3dpad.cpp and wheel.cpp were given a list of positions for each picture for this. Tested there: menus, one player, split screen with one of each, manual gears with the paddles, pause, songs.
+  Not tested: a real one of either, a wheel or stick with a worn middle (play: 11 of 128 for the stick, 8 for the wheel, which is the arcade's), link play.
+- Room left: 572 bytes in 0.BIN and 584 in 1.BIN. The boot header names the two controllers as well (E and S).
 
 # Outrunners 1.2
 

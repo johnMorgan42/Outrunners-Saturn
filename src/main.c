@@ -33,6 +33,7 @@ typedef struct { s16 anim, slow, side, up, traffic, pad; } CrashRow;
 
 /* Not called often: small, and in 1.BIN, which main() loads to the free memory behind the sprite lists. */
 #define SMALL __attribute__((optimize("Os"), noinline, section(".high")))
+#define HIGH_DATA __attribute__((section(".high.data,\"a\",@progbits!")))      /* constants that go with it */
 #define COLD __attribute__((optimize("Os"), noinline))
 extern const s16 sin_data[];
 
@@ -226,6 +227,12 @@ enum { P_RIGHT = 0x8000, P_LEFT = 0x4000, P_DOWN = 0x2000, P_UP = 0x1000, P_STAR
 
 static u16 pads[2];
 
+/* Analog controllers, as described in Sega's STN-38 and STN-43. The Arcade Racer wheel has one axis (0 left, 127 middle, 255 right), its paddles
+   are Up (left) and Down (right), and it has no L or R. The 3D Control Pad, with its switch at the circle, has a stick (128 in the middle) and
+   triggers (0 to 255), which also press L and R when they are far enough down. With the switch at the cross it is an ordinary pad. */
+enum { K_PAD = 0, K_WHEEL = 0x13, K_3D = 0x16 };
+static struct { u8 kind, x, gas, brake; u16 raw; } analog[2];       /* raw: the buttons alone, without the stick */
+
 static int pads_asked;
 COLD static void pad_ask(void)                      /* the answer takes 2.3 ms */
 {
@@ -237,10 +244,17 @@ COLD static void pad_ask(void)                      /* the answer takes 2.3 ms *
     R8(0x2010001F) = 0x10;                          /* INTBACK */
 }
 
+/* A stick as two buttons: down when half way, up again when nearer to the middle, so that it does not flutter. */
+COLD static u16 stick(u16 old, int at, u16 less, u16 more)
+{
+    return at < (old & less ? 88 : 64) ? less : at > (old & more ? 168 : 192) ? more : 0;
+}
+
 COLD static u16 pad_take(void)                           /* first pad; both are left in pads[] */
 {
     u32 guard = 200000, at = 0x20100021, i;
-    pads[0] = pads[1] = 0; pads_asked = 0;
+    u16 old[2] = { pads[0], pads[1] };
+    pads[0] = pads[1] = 0; pads_asked = 0; analog[0].kind = analog[1].kind = K_PAD;
     while ((R8(0x20100063) & 1) && --guard) ;
     if (!guard) return 0;
     for (i = 0; i < 2; i++) {                       /* a socket's state, then for its one pad: kind and length, data */
@@ -249,6 +263,12 @@ COLD static u16 pad_take(void)                           /* first pad; both are 
         if (n != 1) { for (; n && at < 0x2010005F; n--) at += 2 + 2 * (R8(at) & 0x0F); continue; }
         id = R8(at);
         if ((id & 0x0F) >= 2 && (id & 0xF0) <= 0x10) pads[i] = (u16)~(R8(at + 2) << 8 | R8(at + 4) | 7);
+        if (id == K_WHEEL || id == K_3D) { analog[i].kind = id; analog[i].x = R8(at + 6); analog[i].raw = pads[i]; }
+        if (id == K_3D) {                           /* in the menus the stick is a cross, and the right trigger is A */
+            pads[i] = (pads[i] & ~(P_L | P_R)) | stick(old[i], R8(at + 6), P_LEFT, P_RIGHT) | stick(old[i], R8(at + 8), P_UP, P_DOWN);
+            if (analog[i].raw & P_R) pads[i] |= P_A;    /* "foot the accelerator" */
+            analog[i].gas = R8(at + 10); analog[i].brake = R8(at + 12);
+        }
         at += 2 + 2 * (id & 0x0F);
     }
     return pads[0];
@@ -845,6 +865,78 @@ static void shift(u16 pad)
     gear = to;
 }
 
+/* Wheel and pedals as the arcade has them. Its program looks each one up in a table: 0xA0A0 copies them, 0xA1A3 and 0xA216 use them, and the
+   lists are per car at 0xADCC. How far the car turns, for every 8 steps of the wheel from the middle: */
+HIGH_DATA static const u8 wheel_turn[8][16] = {
+    { 0, 5, 11, 13, 15, 17, 19, 20, 21, 22, 24, 26, 26, 26, 26, 26 },
+    { 0, 4, 8, 11, 14, 16, 18, 19, 20, 22, 24, 26, 26, 26, 26, 26 },
+    { 0, 3, 7, 9, 12, 15, 18, 21, 23, 26, 28, 30, 30, 30, 30, 30 },
+    { 0, 4, 9, 12, 15, 17, 19, 21, 23, 24, 26, 30, 30, 30, 30, 30 },
+    { 0, 5, 9, 11, 14, 16, 17, 18, 20, 22, 23, 25, 25, 25, 25, 25 },
+    { 0, 4, 8, 11, 13, 15, 17, 18, 19, 21, 23, 25, 25, 25, 25, 25 },
+    { 0, 5, 8, 10, 12, 14, 16, 18, 20, 22, 23, 24, 26, 28, 30, 31 },
+    { 0, 5, 8, 10, 12, 14, 16, 18, 20, 21, 22, 23, 24, 26, 28, 30 } };
+HIGH_DATA static const u16 wheel_brake[8] = { 400, 400, 500, 500, 990, 200, 700, 400 };       /* a tick, pedal down */
+HIGH_DATA static const u16 wheel_slide[8] = { 300, 312, 286, 286, 240, 260, 182, 189 };       /* speed times turn, in 4096ths: the tyres slide */
+#define CAR_KIND ((who ? chosen2 : chosen) & 7)     /* the ninth car is like the yellow one */
+
+SMALL static int wheel_want(void)                         /* -31 to 31 */
+{
+    int at = analog[who].x * 2 - 255, far = (at < 0 ? -at : at) >> 1, k = (far - 4) >> 3, turn;
+    const u8 *row = wheel_turn[CAR_KIND];
+    if (far < (analog[who].kind == K_3D ? 11 : 8)) return 0;       /* the arcade's play is 8; a worn stick rests further off */
+    turn = k >= 15 ? row[15] : (row[k] * 8 + (row[k + 1] - row[k]) * ((far - 4) & 7) + 4) >> 3;       /* between its steps: evenly */
+    return at < 0 ? -turn : turn;
+}
+
+/* A pedal: -32 (the engine holds the car back) to 127, 0 at a quarter of the way (0xABCB). The brake (0xACCB) is the same without the part below 0. */
+SMALL static int pedal(int down)
+{
+    HIGH_DATA static const s16 at[] = { 0, 16, 32, 40, 46, 64, 168, 201, 216, 240, 256 };
+    HIGH_DATA static const s16 to[] = { -32, -30, -26, -23, -18, 0, 104, 121, 124, 127, 127 };
+    int i = 0;
+    while (down >= at[i + 1]) i++;
+    return to[i] + (to[i + 1] - to[i]) * (down - at[i]) / (at[i + 1] - at[i]);
+}
+
+SMALL static int sliding(void)
+{
+    int st = steer < 0 ? -steer : steer;
+    if (!analog[who].kind || autodrive || finished) return speed > 36000 && st > 27;
+    return speed > 0x6000 && (st * 20 >> 4) * (speed >> 4) * (speed < 0xA000 ? (speed + 0x6000) >> 8 : 256) >> 16 > wheel_slide[CAR_KIND];
+}
+
+/* In a race the analog controllers have buttons of their own. Here they become those of the pad; how far the pedals are down stays in analog[].
+   3D pad: right trigger, A or C accelerate, left trigger or B brake, up and down of the cross change the song.
+   Wheel: as in Sega Rally: B or C accelerate, Z brakes, Y brakes gently, right paddle a gear up, left paddle a gear down. A changes the song. */
+SMALL static u16 pad_race(void)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        u16 raw = analog[i].raw, out = pads[i] & (P_LEFT | P_RIGHT | P_START);
+        if (!analog[i].kind) continue;
+        if (analog[i].kind == K_3D) {
+            out |= raw & (P_X | P_Y | P_Z);
+            if (raw & P_UP) out |= P_R;
+            if (raw & P_DOWN) out |= P_L;
+            if (raw & (P_A | P_C)) analog[i].gas = 255;
+            if (raw & P_B) analog[i].brake = 255;
+            if (raw & (P_LEFT | P_RIGHT)) analog[i].x = raw & P_LEFT ? 0 : 255;
+        } else {
+            analog[i].gas = raw & (P_B | P_C) ? 255 : 0;
+            analog[i].brake = raw & P_Z ? 255 : raw & P_Y ? 128 : 0;
+            if ((raw & DRIVE) == DRIVE) out |= DRIVE;
+            if (raw & P_DOWN) out |= P_Z;
+            if (raw & P_UP) out |= P_Y;
+            if (raw & P_A) out |= P_R;
+        }
+        if (analog[i].gas > 64) out |= P_A;
+        if (analog[i].brake > 64) out |= P_B;
+        pads[i] = out;
+    }
+    return pads[0];
+}
+
 /* What an engine's pull does to the speed: less drag, helped or hindered by the slope. Fitted to recorded arcade
    runs of the yellow car, typically within 2 units. */
 static s32 net_force(s32 pull, s32 v, int seg)
@@ -873,22 +965,23 @@ static const u8 *swaying(void)
     return sway && sway <= 120 && *p != 255 ? p : 0;
 }
 
-COLD static s32 drive_force(int gas, int brake, int seg)
+#define PAD_BRAKE 128                               /* the button: stronger than the arcade's pedal */
+SMALL static s32 drive_force(int gas, int brake, int seg)       /* gas: -32 to 127; brake: 0 to 127 or PAD_BRAKE */
 {
     s32 pull = gears->pull[gear][speed >> 8], top = gears->ratio[gear] * 0xFFFF >> 8, a, to;
-    a = net_force(gas ? pull : -pull / 4, speed, seg);
-    if (gas) {
+    a = net_force(gas == 127 ? pull : gas == -32 ? -pull / 4 : pull * gas / 127, speed, seg);
+    if (gas > 0) {
         if (a >= gears->spin && spin < 2) spin = 2;                            /* too much for the tyres */
         else if (a < gears->grip && spin == 2) spin = 0;
         if (spin == 2) a = gears->slip + 1;
         if (speed + a > top) a = (top - speed) / 30;
     } else if (spin == 2) spin = 0;
     if (spin > 2 && --spin == 2) spin = 0;
-    if (!gas && speed > top) a -= (speed - top) / 30;
-    if (brake) { a = -900; if (speed && spin < 2) spin = 2; }                    /* locked: they go on slipping when the accelerator takes over (0xA89E) */
-    to = speed == 0 && gas ? 0xFF00 : (speed << 8) / gears->ratio[gear];
+    if (gas <= 0 && speed > top) a -= (speed - top) / 30;
+    if (brake) { a = brake == PAD_BRAKE ? -900 : a - wheel_brake[CAR_KIND] * brake / 128; if (speed && spin < 2) spin = 2; }     /* locked: they go on slipping when the accelerator takes over (0xA89E) */
+    to = speed == 0 && gas > 0 ? gas * 0xFF00 / 127 : (speed << 8) / gears->ratio[gear];
     if (to > 0xFFFF) to = 0xFFFF;
-    rpm += (to - rpm) / (gas ? 3 : 6);
+    rpm += (to - rpm) / (gas > 0 ? 3 : 6);
     return a;
 }
 
@@ -978,19 +1071,22 @@ touch:
 /* One arcade logic step (1/30 s). */
 static void game_step(u16 pad)
 {
-    int seg = car_pos >> 15, want = 0, gas, brake, half = road_data[seg].half, from = car_pos >> 8;
+    int seg = car_pos >> 15, want = 0, gas, brake, wheel = analog[who].kind && !autodrive, half = road_data[seg].half, from = car_pos >> 8;
     s32 old = road_data[seg].yaw, turn, max, side, a, was;
-    gas = pad & (P_A | P_C | P_UP); brake = pad & (P_B | P_DOWN);
+    int i;
+    gas = pad & (P_A | P_C | P_UP) ? 127 : -32; brake = pad & (P_B | P_DOWN) ? PAD_BRAKE : 0;
+    if (wheel) { gas = pedal(analog[who].gas); brake = pedal(analog[who].brake); if (brake < 0) brake = 0; if (brake) gas = -32; }
     if (go_wait) {                                  /* the lights: only the engine answers */
         shift(pad);
         if (linked && !net.running) go_wait = START_WAIT;  /* the other console is still loading */
-        rpm += ((gas ? 0xE000 : 0x1000) - rpm) / 6;
+        rpm += ((gas > 0 ? 0x1000 + gas * 0xD000 / 127 : 0x1000) - rpm) / 6;
         if (!who && !--go_wait) { if (!demo_on) { music_play(song_file(music, stage)); ticker_start(music); radio_tune(); if (music == RADIO) radio_talk(1); } go_shown = 45; sound_play(S_GO); sound_play(S_CROWD); }
         return;
     }
     if (!who && go_shown) go_shown--;
     if (pad & P_LEFT) want = -30;
     if (pad & P_RIGHT) want = 30;
+    if (wheel) want = wheel_want();
     if (autodrive) {
         /* aim for the road centre, leading the bend */
         s32 t = (s16)((road_data[seg + 4].yaw - road_data[seg].yaw) << 4) >> 4;
@@ -1028,21 +1124,22 @@ static void game_step(u16 pad)
         want = t * speed / 90000 - (car_x - to) / 4;
         if (want > 30) want = 30;
         if (want < -30) want = -30;
-        gas = 1; brake = 0;
+        gas = 127; brake = 0;
     }
-    if (time_left == 0) gas = 0;                    /* out of time: roll to a stop */
-    if (crash.on) { gas = brake = want = 0; }
+    if (time_left == 0 && gas > -32) gas = -32;                  /* out of time: roll to a stop */
+    if (crash.on) { gas = -32; brake = want = 0; }
     braking = brake;
 
-    steer += steer < want ? (want - steer > 5 ? 5 : want - steer) : (steer - want > 5 ? -5 : want - steer);
+    i = wheel ? 15 : 5;                             /* the arcade's wheel acts at once; this only softens a stick that is let go */
+    steer += steer < want ? (want - steer > i ? i : want - steer) : (steer - want > i ? -i : want - steer);
     if (autodrive && manual) {
         if (rpm > 0xF400 && gear < gears->count - 1) pad |= P_Z;
         if (rpm < 0x7000 && gear > 1) pad |= P_Y;
     }
     shift(pad);
     a = drive_force(gas, brake, seg);
-    sway = crash.on || finished || !gas ? 0 : sway ? sway + (sway < 121) : speed == 0;
-    smoke = crash.on ? 0 : finished ? braking && speed : (spin == 2 && speed) || swaying() || (brake && speed > 24000) ? 1 : speed > 36000 && (steer > 27 || steer < -27) ? 2 : 0;
+    sway = crash.on || finished || gas <= 0 ? 0 : sway ? sway + (sway < 121) : speed == 0;
+    smoke = crash.on ? 0 : finished ? braking && speed : (spin == 2 && speed) || swaying() || (brake && speed > 24000) ? 1 : sliding() ? 2 : 0;
     was = speed;
     side = car_x < 0 ? -car_x : car_x;
     if (side > half - 24 && speed > 20000) a = -1100;                    /* on the dirt */
@@ -2143,20 +2240,20 @@ COLD static void sound_rivals(void)
     }
 }
 
-SMALL static void sound_step(u16 pad)
+SMALL static void sound_step(void)
 {
     /* split screen: each player to one side, the second on voices of their own */
     /* pitch of the strongest note in the yellow car's arcade engine at every 32nd step of its rev counter, in 1/8 Hz */
     static const u16 revs[9] = { 586, 762, 1056, 1238, 1446, 1696, 1974, 2256, 2498 };
     int r = rpm < 0x800 ? 8 : rpm > 0xF800 ? 0xF8 : rpm >> 8, hz = revs[r >> 5] + (((revs[(r >> 5) + 1] - revs[r >> 5]) * (r & 31)) >> 5);
     int mix = r < 80 ? 0 : r > 176 ? 96 : r - 80, side = car_x < 0 ? -car_x : car_x, moving = speed > 12000 && !crash.on;
-    int st = steer < 0 ? -steer : steer, idle = r < 80 ? (80 - r) / 6 : 0;
+    int idle = r < 80 ? (80 - r) / 6 : 0;
     sound_voices(who ? 18 : 0, !two ? 0 : who ? 0x04 : 0x14);
     /* two recordings, one of low revs and one of high, faded across each other */
     sound_loop(S_ENGINE, hz * 1024 / 1142, mix == 96 ? OFF : mix < 48 ? idle + mix / 8 : 6 + (mix - 48));
     sound_loop(S_ENGINE2, hz * 1024 / 1818, mix == 0 ? OFF : mix > 48 ? (96 - mix) / 8 : 6 + (48 - mix));
-    sound_loop(S_BRAKE, 1024, !finished && (moving && (pad & (P_B | P_DOWN)) ? 1 : spin > 1 && speed > 0 && !crash.on ? 1 : 0) ? 8 : OFF);
-    sound_loop(S_SLIDE, 1024, moving && speed > 36000 && st > 27 ? 8 : OFF);
+    sound_loop(S_BRAKE, 1024, !finished && (moving && braking ? 1 : spin > 1 && speed > 0 && !crash.on ? 1 : 0) ? 8 : OFF);
+    sound_loop(S_SLIDE, 1024, moving && sliding() ? 8 : OFF);
     sound_loop(S_DIRT, 1024, moving && (crash.bump || side > road_data[car_pos >> 15].half - 24) ? 6 : OFF);
     last_speed = speed;
 #ifdef RIVONLY                                      /* test: hear only the others */
@@ -2228,6 +2325,13 @@ COLD static void hud_stage(int y, int at)
     if (!TOUR && depth >= 5) for (i = 0; i < 2; i++) *HUD_AT(17, y + i) = (u32)(hud_head + 4)[0] << 16 | (E_CHR / 32 + 2 * clock_tens + i);
 }
 
+SMALL static const char *keys_of(int song)          /* beside the start lights, for the controller that is plugged in */
+{
+    int k = analog[who].kind;
+    if (song) return k == K_3D ? "UP: OTHER SONG" : k ? "A: OTHER SONG" : "L, R: OTHER SONG";
+    return k == K_3D ? "R: GO  L: STOP" : k ? "C: GO  Z: STOP" : "A: GO  B: STOP";
+}
+
 /* Laid out like the whole screen in the arcade. t: the clock, or -1 if it is as before */
 SMALL static void hud_half(int t)
 {
@@ -2243,7 +2347,7 @@ SMALL static void hud_half(int t)
     hud_gauge(y + 8);
     hud_print(2, y + 4, blank + 1);
     if (!LAST && !link.state && (car_pos >> 15) > road_end - 200) hud_forks(y + 4);
-    else if (go_wait) hud_print(2, y + 4, who ? "A: GO  B: STOP" : "L, R: OTHER SONG");
+    else if (go_wait) hud_print(2, y + 4, keys_of(!who));
     if (say == shown[who] && tick > 1) return;
     shown[who] = say;
     for (i = 5; i < 11; i++) hud_print(1, y + i, blank + (go_wait == 0 || say == ready ? 7 : 0));
@@ -2299,8 +2403,8 @@ SMALL static void hud_update(void)
     else if (net.alone) hud_print(31, 4, "       ");
     if (!LAST && !link.state && (car_pos >> 15) > road_end - 200) hud_forks(6);
     else if (!titled) hud_print(2, 6, "                                    ");
-    hud_print(2, 25, go_wait ? "A: GO  B: STOP" : "              ");
-    hud_print(2, 26, go_wait ? "L, R: OTHER SONG" : "                ");
+    hud_print(2, 25, go_wait ? keys_of(0) : "              ");
+    hud_print(2, 26, go_wait ? keys_of(1) : "                ");
     hud_print(2, 24, autodrive ? "AUTO DRIVE" : "          ");
     if (!go_wait) hud_print(15, 11, finished && LAST && (cars_shown || net.goal) ? rank[place - 1] : "         ");
     if (linked && !net.running) { net.say = "WAITING FOR THE OTHER PLAYER"; net.said = 2; }
@@ -4338,7 +4442,8 @@ new_stage:
             halfway(1); draw_both(&frame_tab[cur]); halfway(0); send_picture(&frame_tab[cur]);
             continue;
         }
-        i = pads_asked; pad = i ? pad_take() : pad_read(); again = 0;
+        if (!pads_asked) pad_ask();
+        pad_take(); pad = pad_race(); again = 0;
         clear_off();
         if (demo_on) {
             u16 now = pad | pads[1];
@@ -4363,7 +4468,7 @@ new_stage:
         if (linked && pad & ~old_pad & P_START && !fade) net.pauses++;
         if ((pad & ~old_pad & P_START && !fade) || (linked && net.pauses & 1)) {
             if (pause_race()) goto from_title;
-            pad = pads[0]; old_pad = old_pad2 = 0xFFFF; last = timer(); due = STEP / 2;
+            pad = pad_race(); old_pad = old_pad2 = 0xFFFF; last = timer(); due = STEP / 2;
         }
         if (songs > 0 && !demo_on && ((pad & ~old_pad) & (P_L | P_R))) {       /* another song, at any time */
             music = (music + ((pad & P_R) ? 1 : songs - 1)) % songs; ticker_start(music);
@@ -4441,8 +4546,8 @@ new_stage:
         wild_step(steps); ticker_step(steps); if (!demo_on) { say_race(); radio_step(steps); lap_step(steps); }
         if (two) { act_half(steps); trade(); act_half(steps); trade(); } else act_frame(steps);
         if (LAST) { party_frame(); if (two) { trade(); party_frame(); trade(); } }
-        sound_step(pad);
-        if (two) { trade(); sound_step(pads[1]); trade(); }
+        sound_step();
+        if (two) { trade(); sound_step(); trade(); }
         extended = extended > steps ? extended - steps : 0;
         if (!go_wait && fresh) music_step();         /* there was no picture without a step in between */
         fresh = 1;
