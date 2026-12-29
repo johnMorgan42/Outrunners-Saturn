@@ -21,10 +21,10 @@ three games.
 inside your browser. Your files are not uploaded anywhere.
 
 It needs a computer with an up-to-date browser and about 8 GB of memory. If the browser runs out of memory, close other tabs and programs, tick "Use less memory" and build again:
-it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.3.cue` and `Outrunners 1.3.bin`. Unpack them into a folder of their own and
+it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.3.1.cue` and `Outrunners 1.3.1.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
-For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.3/Outrunners 1.3.cue`. A Saroo does not look in folders inside it.
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.3.1/Outrunners 1.3.1.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 
@@ -81,10 +81,10 @@ With a Saroo (firmware 0.5 or later), Start in the CD player then goes to the Sa
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.3, the version this builds, is new: the right speed on 50Hz consoles, analog controllers, gear buttons to choose, the poses at the car selection, and corrections to the view when speeding up, the traffic,
+- Outrunners 1.3.1, the version this builds, adds the reset with A, B, C and Start. It works on a real Saturn with a Saroo, up to the Saroo's menu. Going from a race to the title, split screen and the demo race were also tried in Mednafen.
+- Outrunners 1.3: the right speed on 50Hz consoles, analog controllers, gear buttons to choose, the poses at the car selection, and corrections to the view when speeding up, the traffic,
   the CHECKPOINT call and the grass in Switzerland and Germany. A test disc made on the web page
   runs well on a Japanese Saturn with a Saroo. Two later corrections, to the world map after an unfinished fifth stage and to the announcer in link play, were tried in Mednafen only, and so was 50Hz.
-- The reset with A, B, C and Start was tried in Mednafen only, with a stand-in for the console's CD player. It has not been tried with a real console's BIOS or a Saroo.
 - Outrunners 1.2 shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
 - Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on.

@@ -24,6 +24,8 @@ button:disabled { background: #cdbfc8; color: #55465c; cursor: default; } button
 #lean { display: block; margin: 0 0 .8rem; font-size: .95rem; color: var(--soft); } #lean[hidden] { display: none; } #lean input { width: 1.1em; height: 1.1em; margin: 0 .35em 0 0; vertical-align: -.2em; accent-color: var(--hot); }
 #note { min-height: 1.55em; margin: .9rem 0; white-space: pre-line; overflow-wrap: anywhere; } #note.bad { color: #a11130; font-weight: 600; }
 progress { width: 100%; height: 1.1rem; accent-color: var(--hot); } #doing { margin: .4rem 0 0; font-variant-numeric: tabular-nums; }
+#new h3, #new summary { font-size: 1.05rem; font-weight: 700; } #new h3 { margin: 0 0 .4rem; } #new time { font-size: .88rem; font-weight: 400; color: var(--soft); margin-left: .4rem; white-space: nowrap; }
+#new ul { margin: 0 0 1rem; padding-left: 1.2rem; } #new li { margin: 0 0 .35rem; } #new details { border-top: 1px solid var(--line); } #new summary { padding: .6rem 0; cursor: pointer; } #new summary:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
 dl { margin: 0; } dt { font-weight: 700; } dd { margin: 0 0 .9rem; } dd:last-child { margin: 0; }
 footer { max-width: 44rem; margin: 0 auto; padding: 1.6rem 1.2rem 2.5rem; color: #dccbe6; font-size: .9rem; } footer a { color: #ffd27d; }
 @media (max-width: 30rem) { .card { padding: 1.2rem 1.1rem; } }
