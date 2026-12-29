@@ -3321,9 +3321,9 @@ SMALL static void close_draw(void)
     int n = l[1], i, t = close.t, cars = 0, x, y;
     if (!menu_list()) return;
     close_walk(t);
-    x = close.x; y = close.y;                       /* the view: still at first and at the goal */
+    x = close.x; y = close.y;                       /* the view: still at first, and at the end of the map: past it the other side would show */
     if (t < 42) { x = map_side() ? 640 : 384; y = 244; }
-    if (way_goal && close.nodes == 5 && close.view == 1) { i = map_side() ? 175 : 832; if (map_side() ? x < i : x > i) x = i; }
+    if (close.nodes == 5 && close.view == 1) { i = map_side() ? 175 : close.node[4][0] == 832 && y < close.node[4][1] ? 842 : 832; if (map_side() ? x < i : x > i) x = i; }     /* 842: the top road begins there */
     ring.x = x - 160; ring.y = y - 104;
     for (l += 2; n--; ) {
         int count = l[1], at = t % l[0];

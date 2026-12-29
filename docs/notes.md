@@ -7,11 +7,14 @@ Places such as 0x9DCC are addresses in the arcade's program.
 # Outrunners 1.3
 
 - **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 2200 bytes in 0.BIN
-  and 548 in 1.BIN.
+  and 528 in 1.BIN.
 - **Pads at 50 Hz**: when the next picture has a step of the game too, the pads are asked at the end of this one. Before, the program waited 5 ms for them, and split screen lost 6% of its pictures in Kenya. Now none.
 - **Braking with a pedal** locks the wheels only when the car slows by more than 448 a tick, and they grip again below 576 (0xA87A, 0xA9D3). The brake button of a pad always locks them.
 - All of it together was tried in Mednafen: the same race at 50 and 60 Hz, the same movements of a 3D pad at both, a wheel with manual gears, a pad and a wheel in split screen, the finish scenes, and the web page's disc, whose files
   are those of 1.2 but for 0.BIN, 1.BIN, BOARD.BIN, POSE.BIN, TRACKS.BIN and STAGE09, STAGE16 and STAGE27.BIN.
+- **The close-up map after a race** that ended on the fifth stage before the goal scrolled past the edge of its picture, up to 30 pixels, and the other side of the world showed there (1.2 too).
+  The view was held only after a finish. In the arcade it is held either way: MAME gives x 175 going west and 832 going east as its last middle, and 842 on the top road east, which begins there.
+  Tested in Mednafen: Kenya and Russia before and after, Northern Europe and Australia; every route, finished or not, by running close_walk() on a PC.
 - **Grass in Switzerland and Germany**: sand-coloured slabs lay on the grass in both Switzerlands (stages 9 and 27) and in Germany after the first of them (stage 16). Every other strip of
   the road has two rows of colours of its own for the grass (0x1130 and 0x1140 in the arcade's palette memory), and data/arcade.npz still has the opening stage's sand there for these three. In the
   arcade they are green on the way in from either side (logged in MAME), the same as in the other Germany (stage 17). make_ref.py now takes them from there. Only the colours in STAGE09, STAGE16 and STAGE27.BIN change.
