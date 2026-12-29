@@ -54,6 +54,21 @@ Start or A on the title screen, up and down to choose Single Player, Split Scree
 | X, Y and Z together | the car drives itself |
 | Start | pause |
 
+With a **3D Control Pad** (switch at the circle) or an **Arcade Racer** wheel, steering is analog. Both turn the car as far as the arcade's wheel does, car by car, and the triggers are the arcade's
+pedals: half way down is half the power, and no trigger at all lets the engine slow the car.
+
+| In a race | 3D Control Pad, circle | Arcade Racer |
+|---|---|---|
+| Steer | stick, or left and right | wheel |
+| Accelerate | right trigger, or A or C | B or C |
+| Brake | left trigger, or B | Z, and Y for a gentle brake |
+| Gear down, gear up | Y, Z | left paddle, right paddle |
+| Change the song | up, down | A |
+| The car drives itself | X, Y and Z together | X, Y and Z together |
+
+In the menus the stick and the wheel choose left and right, and the stick, the cross or the paddles go up and down. The right trigger is A there. The Arcade Racer has no pedals and no L or R. With its switch
+at the cross, the 3D Control Pad works like an ordinary pad.
+
 Keep left or right at a fork to choose the road.
 
 ## How well it is tested
@@ -62,6 +77,7 @@ Keep left or right at a fork to choose the road.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
 - Outrunners 1.2, the version this builds, shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
+- Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on.
 - Link play has only been tried with two emulators joined together, never with a real cable. There the other player sees the yellow car in place of Virtua Formula.
 - The US and Japan arcade sets give the same pictures, courses and cars as the World set, to the byte, and record the same sounds. A disc made on the web page from the Japan set started in Yabause.
 - The Japan Mega Drive version plays the same songs as the USA one. All nine come out equally long.
