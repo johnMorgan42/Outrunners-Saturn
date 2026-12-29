@@ -497,6 +497,7 @@ static FAR struct {
     int guest, running, quiet, heard, said;         /* running: the other one is in the race too; quiet: ticks since a packet came */
     int pauses, picks, sides, goal, mine;           /* as in the packets; goal: the other's time, mine: ours */
     s32 back;                                       /* segments << 15 the road was made longer by */
+    int talk;                                       /* our announcer still speaks in the lobby */
     const char *say; int alone;                     /* a race begun over the cable stays without rivals */
 } net;
 #define NET_X (net.guest ? 70 : -70)
@@ -732,7 +733,7 @@ SMALL static void net_tell(int mode)
     Packet *out = &net.out;
     if (!linked && mode == C_RACE) return;
     out->mode = mode; out->at = car_pos + net.back; out->x = car_x; out->speed = speed; out->end = STAGE_END; out->turn = steer * 9 / 30; out->depth = course[stage].depth;
-    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0);
+    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0);
     out->go = go_wait; out->pauses = net.pauses; out->picks = net.picks; out->sides = net.sides;
     cable_send(out);
 }
@@ -3847,7 +3848,7 @@ SMALL static void menu(int songs)
     static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "PLAYER 1", "PLAYER 2", "SOUND TEST", "START THE RACE" };
     enum { TITLE, MODE, CARS, GEARS, POSE, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
     static u8 loaded;
-    int calls = 0, welcome = 0, told = 0, talk = 0, leaving = 0;  /* welcome: fields until the announcer says it */
+    int calls = 0, lost = 0, welcome = 0, told = 0, talk = 0, leaving = 0;  /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
     int i, row = 7, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
     video_init();
@@ -3972,9 +3973,13 @@ SMALL static void menu(int songs)
             if (i && net.in.mode == C_CALL) net.heard = 1;
             hud_print(8, 14, net.heard ? "THE OTHER ONE IS THERE  " : t & 32 ? "CALLING THE OTHER ONE   " : "                        ");
             if (net.heard) calls++;
+            if (i) lost = 0; else if (++lost > 60) net.heard = net.in.flags = calls = lost = 0;     /* it went back to its options */
+            if (now & (P_START | P_A | P_C)) { say_stop(); talk = 0; }
+            net.talk = talk != 0;
             if (net.in.dice == net.out.dice) net.out.dice += timer();
             net_tell(C_CALL);
-            if (calls > 60 && (net.in.flags & F_HEARD)) break;
+            if (talk || (net.in.flags & (F_HEARD | F_TALK)) != F_HEARD) { if (calls > 45) calls = 45; }     /* both announcers finish; then 15 fields more, so that the other surely hears of it */
+            else if (calls > 60) break;
             if (now & P_B) { cable_close(); clear_rows(6, 22); at = OPTIONS; }
         } else if (at == SOUNDS) {
             if (sound_test(now, songs)) { clear_rows(6, 22); at = OPTIONS; }
@@ -4024,7 +4029,7 @@ SMALL static void menu(int songs)
             if ((now & P_START) || (row == 7 && now & (P_A | P_C))) {
                 if (!players) { if (!talk) break; leaving = 1; at = POSE; dim = 0; clear_rows(6, 22); continue; }
                 if (players == 2) {
-                    clear_rows(6, 22); at = CALLING; calls = 0;
+                    clear_rows(6, 22); at = CALLING; calls = lost = 0;
                     net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;
                     net.out.dice = (net.out.dice + 1) * 1103515245 + (timer() << 8) + t;
                     cable_open();

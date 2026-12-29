@@ -7,7 +7,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
 # Outrunners 1.3
 
 - **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 2200 bytes in 0.BIN
-  and 676 in 1.BIN.
+  and 548 in 1.BIN.
 - **Pads at 50 Hz**: when the next picture has a step of the game too, the pads are asked at the end of this one. Before, the program waited 5 ms for them, and split screen lost 6% of its pictures in Kenya. Now none.
 - **Braking with a pedal** locks the wheels only when the car slows by more than 448 a tick, and they grip again below 576 (0xA87A, 0xA9D3). The brake button of a pad always locks them.
 - All of it together was tried in Mednafen: the same race at 50 and 60 Hz, the same movements of a 3D pad at both, a wheel with manual gears, a pad and a wheel in split screen, the finish scenes, and the web page's disc, whose files
@@ -62,7 +62,9 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - The announcer's line about Sega (SAY_GEARS, 2.64 s) is no longer cut off by the loading screen. menu() waits for say_step() to say that nobody speaks (`leaving`), with the scene moving and uncovered; Start, A
   or C once more skips it, and B still goes back. In split screen it is said once, when player 2 has chosen the gears, and the race follows about a second after the pose. The arcade also says it once, after the
   choices, and lets it run until the race comes. In one player it still comes after the car's name; 1.2 cut it there too if the race was started quickly. Virtua Formula has no name line, so its Sega line comes
-  at once. Link play is unchanged: the line can still be cut there.
+  at once. Link play waits for it too, in the lobby: each console says in its packets whether its announcer still speaks (F_TALK), and both leave when both are silent, 15 fields later, so within
+  about 0.3 s of each other as before. Start, A or C cuts one's own short. A console that hears nothing for 60 fields goes back to calling, as the other player may have gone back to the options.
+  Tested with two Mednafens joined: 60 with 60 Hz, 50 with 60 Hz, cut short, and back to the options and in again. Not tested: a real cable.
 - The page's list of files and converters (web/jobs.js, web/worker.js) knows POSE.BIN.
 
 Tested in Mednafen: all nine cars with both gearboxes; back from the pose and from the options; split screen with all four mixes of gears, with changing up in the race and going back from every step; after the records between the demos and after a race, whose files lie next to POSE.BIN in memory.

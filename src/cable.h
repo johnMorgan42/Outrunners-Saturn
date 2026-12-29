@@ -1,6 +1,6 @@
 /* What goes over the link cable: one kind of packet, once per frame from the lobby to the end of the race. */
 enum { C_CALL = 1, C_RACE, C_BYE };                 /* mode: in the lobby, in the race, leaving */
-enum { F_HEARD = 1, F_BRAKE = 2 };                  /* flags: the other's packets arrive here; brake lights */
+enum { F_HEARD = 1, F_BRAKE = 2, F_TALK = 4 };      /* flags: the other's packets arrive here; brake lights; its announcer still speaks in the lobby */
 #define CABLE_VERSION 2
 typedef struct {
     u16 sync; u8 version, mode;
