@@ -234,6 +234,9 @@ enum { K_PAD = 0, K_WHEEL = 0x13, K_3D = 0x16 };
 static u8 swapped[2];                               /* a choice in the options, for an ordinary pad: gears on L and R, songs on Y and Z */
 static struct { u8 kind, x, gas, brake; u16 raw; } analog[2];       /* raw: the buttons alone, without the stick */
 
+static u8 reset_asked;                              /* A, B, C and Start went down together on one pad, whatever else is held */
+#define RESET (P_A | P_B | P_C | P_START)
+
 static int pads_asked;
 COLD static void pad_ask(void)                      /* the answer takes 2.3 ms */
 {
@@ -270,6 +273,7 @@ COLD static u16 pad_take(void)                           /* first pad; both are 
             if (analog[i].raw & P_R) pads[i] |= P_A;    /* "foot the accelerator" */
             analog[i].gas = R8(at + 10); analog[i].brake = R8(at + 12);
         }
+        if ((pads[i] & RESET) == RESET && (old[i] & RESET) != RESET) reset_asked = 1;
         at += 2 + 2 * (id & 0x0F);
     }
     return pads[0];
@@ -2994,6 +2998,22 @@ static void menu_picture(int n) { picture_open((const u8 *)TEX_MEM + (n - 1) * P
 
 static int second;                                  /* player 2 picks: their driver stands on the other side, in yellow */
 
+/* A, B, C and Start in the menus: the console's own CD player, as Sega asked of every game. Its address is in the system's table at 0x0600026C
+   (SYS_EXECDMP). A Saroo puts its own way in there when it starts a game, and Start in the CD player then leads to its menu. Without a table
+   the console starts again. This never comes back. */
+COLD static void cd_player(void)
+{
+    u32 to = R32(0x2600026C);
+    cable_close(); sound_quiet(); say_stop();
+    music_play(T_NONE); cd_quiet();
+    while (!(VDP2(0x04) & 8)) ;
+    VDP2(0x00) = 0; VDP1(0x04) = 0; VDP1(0x0C) = 0; /* no picture, and the sprite chip stops */
+    R8(0xFFFFFE16) = 0;                             /* the timer as it was */
+    if (!to || to & 1) { R8(0x20100063) = 1; R8(0x2010001F) = 0x0D; for (;;) ; }
+    __asm__ volatile ("mov %1, r15\n\tjmp @%0\n\tnop" : : "r" (to), "r" (0x06002000));      /* the stack where Sega's games have it */
+    __builtin_unreachable();
+}
+
 static struct { const u16 *from; int first; } evening;      /* the name entry's next colours, from number FIRST on */
 
 /* The menus count in 1/60 s. With 50 fields a second, one more is counted after every fifth: it reads no pads and draws nothing. */
@@ -3012,6 +3032,7 @@ static u16 menu_press(u16 *old)                     /* one field; buttons that w
         evening.from = 0;
     }
     pad = pad_take();
+    if (reset_asked) cd_player();
     if (second) {
         pad = pads[1] | (pad & P_B);
 #ifdef NINTH_TEST
@@ -4216,6 +4237,7 @@ SMALL static int pause_race(void)
         while (!(VDP2(0x04) & 8)) ;
         if (linked) { net_listen(0); net_tell(C_RACE); if (linked && !(net.pauses & 1)) { leave = 0; break; } }
         now = pad_read() | pads[1]; i = now & ~old; old = now;
+        if (reset_asked) { leave = 1; break; }
         if (i & (P_UP | P_DOWN)) leave ^= 1;
         if (i & P_START) { leave = 0; break; }
         if (i & (P_A | P_C)) break;
@@ -4410,6 +4432,7 @@ from_title:
     while (VDP2(0x04) & 8) ;
     VDP1(0x00) = 0; fast = 0;
     net_leave();
+    reset_asked = 0;
     menu(songs);
     next = demo_on ? demo_start() : 0;
     if (!demo_on) {
@@ -4514,6 +4537,7 @@ new_stage:
         if (!pads_asked) pad_ask();
         pad_take(); pad = pad_race(); again = 0;
         clear_off();
+        if (reset_asked && !demo_on) { clear_end(); sound_quiet(); say_stop(); music_pause(0); goto from_title; }      /* A, B, C and Start: the title */
         if (demo_on) {
             u16 now = pad | pads[1];
             if ((now & ~old_pad) || (demo.t > DEMO_END && fade == 255)) { clear_end(); demo_end(); goto from_title; }

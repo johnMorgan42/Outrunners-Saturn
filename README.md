@@ -74,6 +74,9 @@ at the cross, the 3D Control Pad works like an ordinary pad.
 
 Keep left or right at a fork to choose the road.
 
+**A, B, C and Start together** on one controller go from a race back to the title screen, and from the title screen and the menus to the console's own CD player.
+With a Saroo (firmware 0.5 or later), Start in the CD player then goes to the Saroo's menu.
+
 ## How well it is tested
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
@@ -81,6 +84,7 @@ Keep left or right at a fork to choose the road.
 - Outrunners 1.3, the version this builds, is new: the right speed on 50Hz consoles, analog controllers, gear buttons to choose, the poses at the car selection, and corrections to the view when speeding up, the traffic,
   the CHECKPOINT call and the grass in Switzerland and Germany. A test disc made on the web page
   runs well on a Japanese Saturn with a Saroo. Two later corrections, to the world map after an unfinished fifth stage and to the announcer in link play, were tried in Mednafen only, and so was 50Hz.
+- The reset with A, B, C and Start was tried in Mednafen only, with a stand-in for the console's CD player. It has not been tried with a real console's BIOS or a Saroo.
 - Outrunners 1.2 shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
 - Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on.
