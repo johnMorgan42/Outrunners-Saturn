@@ -54,6 +54,9 @@ Start or A on the title screen, up and down to choose Single Player, Split Scree
 | X, Y and Z together | the car drives itself |
 | Start | pause |
 
+PLAYER 1 in the options (and PLAYER 2 with a split screen) puts the gears on L and R and the song on Y and Z instead. Then hold X first and add Y and Z for the car to drive itself. A 3D Control Pad and an Arcade Racer keep
+the buttons below.
+
 With a **3D Control Pad** (switch at the circle) or an **Arcade Racer** wheel, steering is analog. Both turn the car as far as the arcade's wheel does, car by car, and the triggers are the arcade's
 pedals: half way down is half the power, and no trigger at all lets the engine slow the car.
 
@@ -63,7 +66,7 @@ pedals: half way down is half the power, and no trigger at all lets the engine s
 | Accelerate | right trigger, or A or C | B or C |
 | Brake | left trigger, or B | Z, and Y for a gentle brake |
 | Gear down, gear up | Y, Z | left paddle, right paddle |
-| Change the song | up, down | A |
+| Change the song | up, down | X, A |
 | The car drives itself | X, Y and Z together | X, Y and Z together |
 
 In the menus the stick and the wheel choose left and right, and the stick, the cross or the paddles go up and down. The right trigger is A there. The Arcade Racer has no pedals and no L or R. With its switch
