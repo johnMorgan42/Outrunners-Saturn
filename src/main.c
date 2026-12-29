@@ -231,6 +231,7 @@ static u16 pads[2];
    are Up (left) and Down (right), and it has no L or R. The 3D Control Pad, with its switch at the circle, has a stick (128 in the middle) and
    triggers (0 to 255), which also press L and R when they are far enough down. With the switch at the cross it is an ordinary pad. */
 enum { K_PAD = 0, K_WHEEL = 0x13, K_3D = 0x16 };
+static u8 swapped[2];                               /* a choice in the options, for an ordinary pad: gears on L and R, songs on Y and Z */
 static struct { u8 kind, x, gas, brake; u16 raw; } analog[2];       /* raw: the buttons alone, without the stick */
 
 static int pads_asked;
@@ -908,13 +909,24 @@ SMALL static int sliding(void)
 
 /* In a race the analog controllers have buttons of their own. Here they become those of the pad; how far the pedals are down stays in analog[].
    3D pad: right trigger, A or C accelerate, left trigger or B brake, up and down of the cross change the song.
-   Wheel: as in Sega Rally: B or C accelerate, Z brakes, Y brakes gently, right paddle a gear up, left paddle a gear down. A changes the song. */
+   Wheel: as in Sega Rally: B or C accelerate, Z brakes, Y brakes gently, right paddle a gear up, left paddle a gear down, A and X the song before
+   and after.
+   Ordinary pad: as it is, or with L, R and Y, Z changing places. While X is held Y and Z stay, for X, Y and Z together. */
 SMALL static u16 pad_race(void)
 {
     int i;
     for (i = 0; i < 2; i++) {
         u16 raw = analog[i].raw, out = pads[i] & (P_LEFT | P_RIGHT | P_START);
-        if (!analog[i].kind) continue;
+        if (!analog[i].kind) {
+            out = pads[i];
+            if (!swapped[i]) continue;
+            out &= ~(P_L | P_R | P_Y | P_Z);
+            if (pads[i] & P_L) out |= P_Y;
+            if (pads[i] & P_R) out |= P_Z;
+            if (pads[i] & P_X) out |= pads[i] & (P_Y | P_Z);
+            else { if (pads[i] & P_Y) out |= P_L; if (pads[i] & P_Z) out |= P_R; }
+            pads[i] = out; continue;
+        }
         if (analog[i].kind == K_3D) {
             out |= raw & (P_X | P_Y | P_Z);
             if (raw & P_UP) out |= P_R;
@@ -928,7 +940,8 @@ SMALL static u16 pad_race(void)
             if ((raw & DRIVE) == DRIVE) out |= DRIVE;
             if (raw & P_DOWN) out |= P_Z;
             if (raw & P_UP) out |= P_Y;
-            if (raw & P_A) out |= P_R;
+            if (raw & P_A) out |= P_L;
+            if ((raw & DRIVE) == P_X) out |= P_R;
         }
         if (analog[i].gas > 64) out |= P_A;
         if (analog[i].brake > 64) out |= P_B;
@@ -2332,7 +2345,7 @@ COLD static void hud_stage(int y, int at)
 SMALL static const char *keys_of(int song)          /* beside the start lights, for the controller that is plugged in */
 {
     int k = analog[who].kind;
-    if (song) return k == K_3D ? "UP: OTHER SONG" : k ? "A: OTHER SONG" : "L, R: OTHER SONG";
+    if (song) return k == K_3D ? "UP: OTHER SONG" : k ? "A, X: OTHER SONG" : swapped[who] ? "Y, Z: OTHER SONG" : "L, R: OTHER SONG";
     return k == K_3D ? "R: GO  L: STOP" : k ? "C: GO  Z: STOP" : "A: GO  B: STOP";
 }
 
@@ -3694,10 +3707,10 @@ SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
 SMALL static void tour_best(void)
 {
     char b[12];
-    hud_print(7, 20, "                              ");
+    hud_print(7, 22, "                              ");
     if (!tour || !save.tour.ticks) return;
     put_time(b, save.tour.ticks);
-    hud_print(7, 20, "BEST:"); hud_print(13, 20, b); hud_print(23, 20, car_name[save.tour.by % CARS_ALL]);
+    hud_print(7, 22, "BEST:"); hud_print(13, 22, b); hud_print(23, 22, car_name[save.tour.by % CARS_ALL]);
 }
 
 /* The name entry (convert_name.py): a certificate by a road at sunset. Everything is timed as in the arcade, in fields. */
@@ -3824,12 +3837,12 @@ SMALL static int name_step(int now, int pad)
 SMALL static void menu(int songs)
 {
     static const char PICK_CAR[] = "PLAYER 2, PICK A CAR", PICK_GEARS[] = "PLAYER 2, PICK GEARS", NO_TITLE[] = "                    ";
-    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "SOUND TEST", "START THE RACE" };
+    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "PLAYER 1", "PLAYER 2", "SOUND TEST", "START THE RACE" };
     enum { TITLE, MODE, CARS, GEARS, POSE, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
     static u8 loaded;
     int calls = 0, welcome = 0, told = 0;           /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
-    int i, row = 5, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
+    int i, row = 7, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
     video_init();
     set_fade(255);
     music_play(T_NONE);
@@ -3846,7 +3859,7 @@ SMALL static void menu(int songs)
     copy32(VDP1_VRAM + 0x4000, RING(7), RING_AT[8]);
     if (way_new) copy32(VDP1_VRAM + CLOSE_TEX, CLOSE(7), CLOSE_AT[8]);
     if (!loaded) {
-        loaded = 1; save_load(); tour = save.pad & 1; lock30 = save.pad >> 1 & 1;
+        loaded = 1; save_load(); tour = save.pad & 1; lock30 = save.pad >> 1 & 1; swapped[0] = save.pad >> 2 & 1; swapped[1] = save.pad >> 3 & 1;
         manual = save.manual; manual2 = save.pad >> 7; easy = save.easy > 2 ? 0 : save.easy; players = save.two > 2 ? 0 : save.two; two = players == 1; chosen = save.by; chosen2 = save.by2;
 #ifdef NINTH_TEST                                    /* test: 1 alone, 2 in split screen */
         chosen = 8; chosen2 = 8; players = two = NINTH_TEST > 1; tour = manual = 0;
@@ -3954,9 +3967,9 @@ SMALL static void menu(int songs)
             if (net.in.dice == net.out.dice) net.out.dice += timer();
             net_tell(C_CALL);
             if (calls > 60 && (net.in.flags & F_HEARD)) break;
-            if (now & P_B) { cable_close(); clear_rows(6, 20); at = OPTIONS; }
+            if (now & P_B) { cable_close(); clear_rows(6, 22); at = OPTIONS; }
         } else if (at == SOUNDS) {
-            if (sound_test(now, songs)) { clear_rows(6, 20); at = OPTIONS; }
+            if (sound_test(now, songs)) { clear_rows(6, 22); at = OPTIONS; }
         } else if (at == CARS) {
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
@@ -3971,31 +3984,34 @@ SMALL static void menu(int songs)
             if (now & P_B) { at = GEARS; if (second) hud_print(10, 1, PICK_GEARS); }
             else if (now & (P_START | P_A | P_C) || board.t >= 32 + POSE_TIME) {
                 if (second) break;                  /* the race */
-                at = OPTIONS; dim = 190; row = 5;
+                at = OPTIONS; dim = 190; row = 7;
             }
         } else {
-            if (now & P_DOWN) row = (row + 1) % 6;
-            if (now & P_UP) row = (row + 5) % 6;
-            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 4 && now & (P_A | P_C) ? 1 : 0;
+            if (now & P_DOWN) row = (row + 1) & 7;
+            if (now & P_UP) row = (row + 7) & 7;
+            if (row == 5 && players != 1) row = now & P_UP ? 4 : 6;        /* player 2 only where there is one */
+            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 6 && now & (P_A | P_C) ? 1 : 0;
             if (i && row == 0) tour ^= 1;
             if (i && row == 1) easy = (easy + 3 + i) % 3;   /* to the right: easy, medium, arcade */
             if (i && row == 2 && songs) { music = (music + songs + i) % songs; }
             if (i && row == 3) lock30 ^= 1;
+            if (i && (row == 4 || row == 5) && !analog[row - 4].kind) swapped[row - 4] ^= 1;
             if (players == 2) tour = 0;             /* the cable knows only forks */
-            for (i = 0; i < 6; i++) {
-                int y = 6 + 2 * i;
+            for (i = 0; i < 8; i++) {
+                int y = 6 + 2 * i - (i > 5 && players != 1 ? 2 : 0), k = i & 1;
+                if (i == 5 && players != 1) continue;
                 hud_print(5, y, i == row ? ">" : " "); hud_print(7, y, label[i]);
-                if (i < 4) {
+                if (i < 6) {
                     hud_print(16, y, "                        ");
-                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy == 1 ? "EASY" : easy ? "MEDIUM" : "ARCADE" : i == 3 ? lock30 || players == 2 ? pal ? "25, LOCKED" : "30, LOCKED" : pal ? "50" : "60" : song[music]);
+                    hud_print(16, y, i > 3 ? analog[k].kind == K_3D ? "3D CONTROL PAD" : analog[k].kind ? "ARCADE RACER" : swapped[k] ? "GEARS L, R  SONG Y, Z" : "GEARS Y, Z  SONG L, R" : i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy == 1 ? "EASY" : easy ? "MEDIUM" : "ARCADE" : i == 3 ? lock30 || players == 2 ? pal ? "25, LOCKED" : "30, LOCKED" : pal ? "50" : "60" : song[music]);
                 }
             }
             tour_best();
-            if (row == 4 && now & (P_A | P_C)) { clear_rows(6, 20); at = SOUNDS; test.tune = T_NONE; continue; }
-            if ((now & P_START) || (row == 5 && now & (P_A | P_C))) {
+            if (row == 6 && now & (P_A | P_C)) { clear_rows(6, 22); at = SOUNDS; test.tune = T_NONE; continue; }
+            if ((now & P_START) || (row == 7 && now & (P_A | P_C))) {
                 if (!players) break;
                 if (players == 2) {
-                    clear_rows(6, 20); at = CALLING; calls = 0;
+                    clear_rows(6, 22); at = CALLING; calls = 0;
                     net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;
                     net.out.dice = (net.out.dice + 1) * 1103515245 + (timer() << 8) + t;
                     cable_open();
@@ -4004,13 +4020,13 @@ SMALL static void menu(int songs)
                     continue;
                 }
                 at = SECOND; second = 1; dim = 0;
-                clear_rows(6, 20);
+                clear_rows(6, 22);
                 hud_print(10, 1, PICK_CAR); continue;
             }
-            if (now & P_B) { at = GEARS; board.t = 26; board.step = 8; dim = 0; clear_rows(6, 20); }
+            if (now & P_B) { at = GEARS; board.t = 26; board.step = 8; dim = 0; clear_rows(6, 22); }
         }
     }
-    save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour | lock30 << 1 | manual2 << 7;
+    save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour | lock30 << 1 | swapped[0] << 2 | swapped[1] << 3 | manual2 << 7;
     save_store();                                   /* the options too, if they changed */
     entry[0].ticks = entry[1].ticks = 0;
     if (at == CALLING) {                            /* the same car twice: the guest takes the next one */

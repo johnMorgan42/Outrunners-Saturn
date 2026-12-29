@@ -30,6 +30,8 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - **What the arcade does with its own** (0xA0A0, then 0xA1A3 to 0xA264): the wheel goes through a table of 32 steps for each car, first pointer in the lists at 0xADCC, with no delay. The accelerator goes through 0xABCB: -32 (engine
   braking) up to 127, 0 at a quarter of the way. The brake goes through 0xACCB, the same without the part below 0, times the car's own strength (0x1C in its list), and while it is down the accelerator counts as 0.
   Tyres slide when speed times turn passes 0x20 in the list. All this is in main.c now (wheel_want, pedal, sliding, drive_force), for these two controllers only.
+- **PLAYER 1 and PLAYER 2 in the options**: for an ordinary pad, gears on Y, Z and song on L, R as before, or the other way round (swapped[], in pad_race; bits 2 and 3 of save.pad). PLAYER 2 is only there with a split screen. With one of
+  the two controllers above the line says its name and cannot be changed. The best time of Saturn Mode moved from row 20 to 22 to make room. On the wheel X is the next song and A the one before.
 - **An ordinary pad drives exactly as before**: the same presses gave the same speed, place and turn in 1019 pictures of 1.2 and of this. Its brake button is stronger than the arcade's pedal (900 a tick; the
   arcade's yellow car has 400, the pink one 200, the most is 990). The triggers, the 3D pad's B and the wheel's Z and Y have the arcade's strength.
 - pad_race() turns the buttons of both into those of a pad, for races only. In the menus pad_take() makes a cross of the stick. The words beside the start lights name the buttons of the controller that is plugged in.
