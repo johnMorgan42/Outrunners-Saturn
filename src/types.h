@@ -28,7 +28,7 @@ void music_pause(int go);
 void music_resume(void);
 void music_step(void);
 
-enum { S_ENGINE, S_ENGINE2, S_BRAKE, S_SLIDE, S_DIRT, S_GO, S_CROWD, S_CHECK, S_STAGE, S_HIT1, S_HIT0, S_HIT2, S_SPIN,
+enum { S_ENGINE, S_ENGINE2, S_BRAKE, S_SLIDE, S_DIRT, S_GO, S_CROWD, S_NEAR, S_CHECK, S_HIT1, S_HIT0, S_HIT2, S_SPIN,
        S_BIG, S_TUMBLE, S_CABLE, S_TANKER, S_TAXI, S_PICKUP, S_BLUE, S_HORN, S_HORN2, S_OTHERS, S_JUNGLE = 36, S_ELEPHANTS };
 void sound_init(void);
 void sound_play(int id);

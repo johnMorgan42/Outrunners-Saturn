@@ -1,5 +1,5 @@
 // Puts the files on a Saturn disc: a worker that gets them all and gives back .bin and .cue, also together in a .zip
-const TRACKS = ["TRACK13.RAW", "TRACK14.RAW", "TRACK15.RAW"], NAME = "Outrunners 1.2", FIRST = 37, GAP = 150, SECTOR = 2352, PART = 4096;
+const TRACKS = ["TRACK13.RAW", "TRACK14.RAW", "TRACK15.RAW"], NAME = "Outrunners 1.3", FIRST = 37, GAP = 150, SECTOR = 2352, PART = 4096;
 
 // ---- checks and corrections of a raw sector
 const edc = new Uint32Array(256), up = new Uint8Array(256), down = new Uint8Array(256), crcs = new Uint32Array(256);
@@ -39,7 +39,7 @@ function start(ip, files, end) {                            // sectors 0 to 36
   const d = s.subarray(16 * 2048, 17 * 2048), v = new DataView(d.buffer, d.byteOffset); d.fill(32, 8, 72); d.set([1, ...text("CD001"), 1, 0]);
   d.set(text("SEGA SEGASATURN"), 8); d.set(text("ORSTAGE"), 40); both(v, 80, 4, end); both(v, 120, 2, 1); both(v, 124, 2, 1); both(v, 128, 2, 2048); both(v, 132, 4, 10);
   v.setUint32(140, 34, true); v.setUint32(148, 35); d.set(root, 156); d.fill(32, 190, 813);
-  for (const p of [813, 830, 847, 864]) { d.fill(48, p, p + 16); } d.set(text("2026122400000000"), 813); d.set(text("2026122400000000"), 830); d[881] = 1;
+  for (const p of [813, 830, 847, 864]) { d.fill(48, p, p + 16); } d.set(text("2026122900000000"), 813); d.set(text("2026122900000000"), 830); d[881] = 1;
   s.set([255, ...text("CD001"), 1], 17 * 2048);
   const path = new DataView(s.buffer); s[34 * 2048] = s[35 * 2048] = 1; path.setUint32(34 * 2048 + 2, 18, true); path.setUint16(34 * 2048 + 6, 1, true); path.setUint32(35 * 2048 + 2, 18); path.setUint16(35 * 2048 + 6, 1);
   return s;
@@ -48,7 +48,7 @@ function start(ip, files, end) {                            // sectors 0 to 36
 function zip(entries) {                                     // nothing is packed, it would hardly get smaller. No folder inside: Windows makes one when it unpacks, and a Saroo only looks in the first
   const parts = [], index = []; let at = 0;
   for (const { name, blob, sum } of entries) {
-    const n = text(name), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46)), day = (2026 - 1980) << 9 | 12 << 5 | 24;
+    const n = text(name), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46)), day = (2026 - 1980) << 9 | 12 << 5 | 29;
     h.setUint32(0, 0x504B0304); h.setUint16(4, 10, true); h.setUint16(12, day, true); h.setUint32(14, sum, true); h.setUint32(18, blob.size, true); h.setUint32(22, blob.size, true); h.setUint16(26, n.length, true);
     c.setUint32(0, 0x504B0102); c.setUint16(4, 10, true); c.setUint16(6, 10, true); c.setUint16(14, day, true); c.setUint32(16, sum, true); c.setUint32(20, blob.size, true); c.setUint32(24, blob.size, true); c.setUint16(28, n.length, true); c.setUint32(42, at, true);
     parts.push(h.buffer, n, blob); index.push(c.buffer, n); at += 30 + n.length + blob.size;

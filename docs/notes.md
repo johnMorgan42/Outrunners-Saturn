@@ -4,6 +4,75 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Outrunners 1.3
+
+- **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 2200 bytes in 0.BIN
+  and 528 in 1.BIN.
+- **Pads at 50 Hz**: when the next picture has a step of the game too, the pads are asked at the end of this one. Before, the program waited 5 ms for them, and split screen lost 6% of its pictures in Kenya. Now none.
+- **Braking with a pedal** locks the wheels only when the car slows by more than 448 a tick, and they grip again below 576 (0xA87A, 0xA9D3). The brake button of a pad always locks them.
+- All of it together was tried in Mednafen: the same race at 50 and 60 Hz, the same movements of a 3D pad at both, a wheel with manual gears, a pad and a wheel in split screen, the finish scenes, and the web page's disc, whose files
+  are those of 1.2 but for 0.BIN, 1.BIN, BOARD.BIN, POSE.BIN, TRACKS.BIN and STAGE09, STAGE16 and STAGE27.BIN.
+- **The close-up map after a race** that ended on the fifth stage before the goal scrolled past the edge of its picture, up to 30 pixels, and the other side of the world showed there (1.2 too).
+  The view was held only after a finish. In the arcade it is held either way: MAME gives x 175 going west and 832 going east as its last middle, and 842 on the top road east, which begins there.
+  Tested in Mednafen: Kenya and Russia before and after, Northern Europe and Australia; every route, finished or not, by running close_walk() on a PC.
+- **Grass in Switzerland and Germany**: sand-coloured slabs lay on the grass in both Switzerlands (stages 9 and 27) and in Germany after the first of them (stage 16). Every other strip of
+  the road has two rows of colours of its own for the grass (0x1130 and 0x1140 in the arcade's palette memory), and data/arcade.npz still has the opening stage's sand there for these three. In the
+  arcade they are green on the way in from either side (logged in MAME), the same as in the other Germany (stage 17). make_ref.py now takes them from there. Only the colours in STAGE09, STAGE16 and STAGE27.BIN change.
+  In the other 28 stages the two kinds of strips were compared by program and match. Tested in Mednafen: the three stages, the way from Niagara Falls into Switzerland, and Switzerland in split screen.
+  Not tested: a real Saturn.
+- **50 Hz consoles (PAL)**. 1.2 took every field for 1/60 s, so on a 50 Hz Saturn the driving, the race clock, the lap times and the menus ran at 83% of their speed (measured in Mednafen: 0.832).
+  Only the music and the voices were right, because the sound chip has a clock of its own. Bit 0 of the VDP2's TVSTAT says which kind of console it is; video_init() reads it into `pal`.
+  - The race counts in 1/300 s now: a field is 5 of them at 60 Hz and 6 at 50 Hz, a step of the game is 10 (`due`, STEP, UNITS). At 50 Hz there are 3 steps for 5 pictures, so each picture is
+    another part of the way between two steps: halfway() works with tenths of a step (`behind`), and at 60 Hz that is always 0 or 5, as before.
+  - 30, LOCKED (and link play) is 25 pictures a second at 50 Hz, also drawn between the steps. The options say 50 and 25, LOCKED there.
+  - The menus, the map, the name entry and the records count one more field after every fifth (menu_more). The title's cars, sky and road move by 6/5 of a step for each picture.
+  - swap_fast() has more time: a blanking is 89 lines, not 39. thin_out() allows a fifth more dots. The timer runs at 208496 Hz there, not 209955 (say_step).
+  - The picture keeps its 224 lines, so there is a border above and below it on a 50 Hz television.
+  - Tested in Mednafen set to Europe and North America: a race that drives itself gets to the same segment with the same time left after 71.3 s on both, and every stage of a whole race takes as long
+    to about 0.1 s where the car does not crash in only one of them. Also split screen, 30 locked, the finish, the map, the name entry, the records, two demo races, the song's speed, and link play between
+    one console of 50 Hz and one of 60. The 60 Hz pictures are those of 1.2, but for a single line in 4 of 983, where text or colours change while the line is drawn. Not tested: a real 50 Hz Saturn.
+
+## 3D Control Pad and Arcade Racer
+
+- **What they send** (Sega's STN-38 and STN-43). Arcade Racer: kind 13h, two bytes of buttons and the wheel, 0 left, 127 middle, 255 right. Its paddles are Up (left) and Down (right), left and right are pressed from 15 degrees on, it
+  has no L or R, and no pedals. 3D Control Pad with the switch at the circle: kind 16h, two bytes of buttons, stick across and down (128 in the middle), right trigger, left trigger (0 to 255). Its triggers press L and R as well, so
+  those must not change the song. With the switch at the cross it says it is an ordinary pad (02h). Before this, the wheel's paddles were accelerator and brake.
+- **What the arcade does with its own** (0xA0A0, then 0xA1A3 to 0xA264): the wheel goes through a table of 32 steps for each car, first pointer in the lists at 0xADCC, with no delay. The accelerator goes through 0xABCB: -32 (engine
+  braking) up to 127, 0 at a quarter of the way. The brake goes through 0xACCB, the same without the part below 0, times the car's own strength (0x1C in its list), and while it is down the accelerator counts as 0.
+  Tyres slide when speed times turn passes 0x20 in the list. All this is in main.c now (wheel_want, pedal, sliding, drive_force), for these two controllers only.
+- **PLAYER 1 and PLAYER 2 in the options**: for an ordinary pad, gears on Y, Z and song on L, R as before, or the other way round (swapped[], in pad_race; bits 2 and 3 of save.pad). PLAYER 2 is only there with a split screen. With one of
+  the two controllers above the line says its name and cannot be changed. The best time of Saturn Mode moved from row 20 to 22 to make room. On the wheel X is the next song and A the one before.
+- **An ordinary pad drives exactly as before**: the same presses gave the same speed, place and turn in 1019 pictures of 1.2 and of this. Its brake button is stronger than the arcade's pedal (900 a tick; the
+  arcade's yellow car has 400, the pink one 200, the most is 990). The triggers, the 3D pad's B and the wheel's Z and Y have the arcade's strength.
+- pad_race() turns the buttons of both into those of a pad, for races only. In the menus pad_take() makes a cross of the stick. The words beside the start lights name the buttons of the controller that is plugged in.
+- Compared by playing the same movements into MAME and Mednafen (blue car, automatic): 44163 in the arcade and 43810 here after 8 seconds, 20622 and 19908 after a long brake, and the same swings from side to side.
+  Mednafen's 3dpad.cpp and wheel.cpp were given a list of positions for each picture for this. Tested there: menus, one player, split screen with one of each, manual gears with the paddles, pause, songs.
+  Not tested: a real one of either, a wheel or stick with a worn middle (play: 11 of 128 for the stick, 8 for the wheel, which is the arcade's), link play.
+- The boot header names the two controllers as well (E and S).
+
+## Driver poses at the car selection
+
+- When automatic or manual is chosen, both boards slide 160 dots aside in 20 fields, as in the arcade, and the two people of the chosen car stand beside it. The man in the red shirt leans on the car with a hand
+  on his hip (automatic), or holds his cheeks while his cap jumps off his head, a new picture every 8 fields (manual). Recorded from the arcade for all eight cars and both gearboxes.
+- Nothing covers it for 63 fields, a little over a second: the slide, three jumps of the cap, and a quarter of a second more (POSE_TIME in src/main.c). Then the options come over it, and the scene stays behind them.
+  Start, A or C skips the wait and B goes back to the boards. The lettering at the top goes away, as in the arcade. The arcade's WAITING FOR CHALLENGERS is left out.
+- POSE.BIN is new (convert_pose.py): two pictures for each car, the arcade's own in their own colours. BOARD.BIN has the three new pictures of the man.
+- Virtua Formula has a driver with his helmet under his arm and a mechanic with a checked flag. The arcade has nobody for this car, so they are modelled in poses.py, in the colours the two have on the name entry's
+  certificate.
+- Memory: POSE.BIN lies at STAGE_MEM + 0x63800, right behind the best times' pictures (STILL_FILE, moved closer together) and up to SAYB.BIN. It is 42516 bytes, and 43008 is all there is.
+- Player 2 has the gear boards and the pose too, after picking a car, with the second pad and in the yellow shirt; then the race loads. Until now player 2 got player 1's gears. In the arcade each player chooses as
+  well, on a screen of their own. In a race `gear` says it for each car: 0 is automatic. The choice is kept in bit 7 of save.pad, which older discs leave alone.
+- The announcer's line about Sega (SAY_GEARS, 2.64 s) is no longer cut off by the loading screen. menu() waits for say_step() to say that nobody speaks (`leaving`), with the scene moving and uncovered; Start, A
+  or C once more skips it, and B still goes back. In split screen it is said once, when player 2 has chosen the gears, and the race follows about a second after the pose. The arcade also says it once, after the
+  choices, and lets it run until the race comes. In one player it still comes after the car's name; 1.2 cut it there too if the race was started quickly. Virtua Formula has no name line, so its Sega line comes
+  at once. Link play waits for it too, in the lobby: each console says in its packets whether its announcer still speaks (F_TALK), and both leave when both are silent, 15 fields later, so within
+  about 0.3 s of each other as before. Start, A or C cuts one's own short. A console that hears nothing for 60 fields goes back to calling, as the other player may have gone back to the options.
+  Tested with two Mednafens joined: 60 with 60 Hz, 50 with 60 Hz, cut short, and back to the options and in again. Not tested: a real cable.
+- The page's list of files and converters (web/jobs.js, web/worker.js) knows POSE.BIN.
+
+Tested in Mednafen: all nine cars with both gearboxes; back from the pose and from the options; split screen with all four mixes of gears, with changing up in the race and going back from every step; after the records between the demos and after a race, whose files lie next to POSE.BIN in memory.
+Where the red-shirted man does not cover them, the sixteen arcade people match MAME's picture to the dot. Not tested: a real Saturn.
+
 # Outrunners 1.2
 
 The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
@@ -206,7 +275,7 @@ New in OUTRUN40
 - A cloud comes from under any car that gains more than 160 units of speed in a 30th of a second without spinning its wheels (0x7979 sets it, 0x9A19
   draws model 68). It belongs to speeding up, not to turns, and to all eight cars. squat_step(), draw_puff(). Its last picture is off the screen here and left
   out. Split screen has no room for its pictures and shows the wheels' smoke at the same places.
-- The car leans back when it speeds up like that: it rises on the screen by up to 20 lines and the horizon sinks (0x7938). Hard braking does the opposite.
+- The car leans back when it speeds up like that: the horizon sinks (0x7938) and the view stays behind for a moment, so the car gets smaller, 67 dots wide instead of 79 (0xA667). After braking the wheels go on slipping first (0xA89E). Hard braking does the opposite.
 - Smoke in a slide is the arcade's smaller cloud (model 60: the same pictures at three quarters of the size). The arcade shows the tyre of only one side
   for the car of index 6, which goes round bends on two wheels. That is not copied.
 - Every car has its own view: the camera looks down by 232, 240, 272, 272, 272, 256, 400 and 320 of 4096 (0x208018, logged). It was 272 for all.
@@ -304,6 +373,14 @@ Any button goes back to the title. A race with any auto-drive in it does not cou
 
 After a race, finished or not, the map shows the way you took: first close up, with your car driving past the landmarks, then the
 whole world. Any button skips it.
+
+## New in 1.3: car view, CHECKPOINT call and traffic
+- Until 1.2 the car rose at full size when it sped up hard and hid the road ahead. Now it gets smaller, as in the arcade. view_back(), drive_force().
+- The CHECKPOINT call (arcade sound code 0x3f) comes on the line. It used to wait until the next stage was loaded, about 10 seconds later. The crowd starts 96
+  segments before the line and the other call (code 0x53) comes 62 before.
+- Traffic, rivals and animals are placed exactly by spot(). They used to be left out for single pictures when the road point behind them came too close to the view.
+- Up to 32 cars at once (MAXVEH), as in the arcade (0x13840), and 16 in split screen, where 40 made Kenya drop pictures.
+- Checked in Mednafen only, not on a real Saturn.
 
 ## New since saturn-lap-times
 - While the view flies up to your car before the start, a flag with your number stands on it, in the colour the arcade gives that car (0x33A32), and the big number in
@@ -559,7 +636,7 @@ whole world. Any button skips it.
   also still in the car.
 - In split screen the hair has two pictures instead of four. The big fire in Bad Boy's winning scene is blocky.
 - Sound effects with no high notes are stored at 4 to 11 kHz to make room for those of the finish.
-- The car selection has no countdown, and the chosen board does not slide aside.
+- The car selection has no countdown.
 - For Road Monster some of the largest tumbling pictures are stored at half size.
 - Rivals use three pictures each. Braking and coasting are approximate.
   When the crowd, checkpoint and stage sounds play is my reading of a recorded race. Not every stage has

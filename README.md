@@ -21,10 +21,10 @@ three games.
 inside your browser. Your files are not uploaded anywhere.
 
 It needs a computer with an up-to-date browser and about 8 GB of memory. If the browser runs out of memory, close other tabs and programs, tick "Use less memory" and build again:
-it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.2.cue` and `Outrunners 1.2.bin`. Unpack them into a folder of their own and
+it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.3.cue` and `Outrunners 1.3.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
-For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.2/Outrunners 1.2.cue`. A Saroo does not look in folders inside it.
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.3/Outrunners 1.3.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 
@@ -42,7 +42,7 @@ If a file is not accepted, the builder says what it found in it. Please copy tha
 
 ## Playing
 
-Start or A on the title screen, up and down to choose Single Player, Split Screen or Link Play, then left and right to pick a car and a gearbox. The options after that have the course, the clock (Easy, Medium or Arcade), the song, 60 or 30 pictures a second and a sound test.
+Start or A on the title screen, up and down to choose Single Player, Split Screen or Link Play, then left and right to pick a car and a gearbox (in split screen player 2 does the same after the options). The options after that have the course, the clock (Easy, Medium or Arcade), the song, 60 or 30 pictures a second (50 or 25 on a 50Hz PAL console, where the game is just as fast) and a sound test.
 
 | In a race | |
 |---|---|
@@ -54,14 +54,36 @@ Start or A on the title screen, up and down to choose Single Player, Split Scree
 | X, Y and Z together | the car drives itself |
 | Start | pause |
 
+PLAYER 1 in the options (and PLAYER 2 with a split screen) puts the gears on L and R and the song on Y and Z instead. Then hold X first and add Y and Z for the car to drive itself. A 3D Control Pad and an Arcade Racer keep
+the buttons below.
+
+With a **3D Control Pad** (switch at the circle) or an **Arcade Racer** wheel, steering is analog. Both turn the car as far as the arcade's wheel does, car by car, and the triggers are the arcade's
+pedals: half way down is half the power, and no trigger at all lets the engine slow the car.
+
+| In a race | 3D Control Pad, circle | Arcade Racer |
+|---|---|---|
+| Steer | stick, or left and right | wheel |
+| Accelerate | right trigger, or A or C | B or C |
+| Brake | left trigger, or B | Z, and Y for a gentle brake |
+| Gear down, gear up | Y, Z | left paddle, right paddle |
+| Change the song | up, down | X, A |
+| The car drives itself | X, Y and Z together | X, Y and Z together |
+
+In the menus the stick and the wheel choose left and right, and the stick, the cross or the paddles go up and down. The right trigger is A there. The Arcade Racer has no pedals and no L or R. With its switch
+at the cross, the 3D Control Pad works like an ordinary pad.
+
 Keep left or right at a fork to choose the road.
 
 ## How well it is tested
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.2, the version this builds, shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
+- Outrunners 1.3, the version this builds, is new: the right speed on 50Hz consoles, analog controllers, gear buttons to choose, the poses at the car selection, and corrections to the view when speeding up, the traffic,
+  the CHECKPOINT call and the grass in Switzerland and Germany. A test disc made on the web page
+  runs well on a Japanese Saturn with a Saroo. Two later corrections, to the world map after an unfinished fifth stage and to the announcer in link play, were tried in Mednafen only, and so was 50Hz.
+- Outrunners 1.2 shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
+- Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on.
 - Link play has only been tried with two emulators joined together, never with a real cable. There the other player sees the yellow car in place of Virtua Formula.
 - The US and Japan arcade sets give the same pictures, courses and cars as the World set, to the byte, and record the same sounds. A disc made on the web page from the Japan set started in Yabause.
 - The Japan Mega Drive version plays the same songs as the USA one. All nine come out equally long.

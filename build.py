@@ -7,13 +7,13 @@ orunners.zip                 the arcade game, MAME's set "orunners", "orunnersu"
 OutRunners.bin               the Mega Drive / Genesis version (extra songs and a jingle)
 Virtua Racing Deluxe.bin     the 32X game (the Virtua Formula car)
 
-The files are told apart by what is in them, so their order and names do not matter. The disc is written to OUT/Outrunners 1.2.bin and .cue. What was
+The files are told apart by what is in them, so their order and names do not matter. The disc is written to OUT/Outrunners 1.3.bin and .cue. What was
 made on the way stays in WORK: if the build is stopped, the same command goes on where it was. See README.md for the programs it needs."""
 import argparse, glob, hashlib, os, shutil, subprocess, sys, time, urllib.request
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 HERE = os.path.dirname(os.path.abspath(__file__)); C, T = f"{HERE}/convert", f"{HERE}/tools"
-NAME, PRODUCT = "Outrunners 1.2", "T-00001G"
+NAME, PRODUCT = "Outrunners 1.3", "T-00001G"
 sys.path[:0] = [f"{HERE}/record", T]
 import games
 
@@ -68,6 +68,7 @@ def steps(g, w):
     for n in ("title", "demo", "idle"): s[n] = ["ref"], py(f"convert_{n}", A, T, gen, ref)
     for n in ("hud", "ticker", "number", "lap", "arrow", "board"): s[n] = ["ref"], py(f"convert_{n}", A, T, ref, gen)
     s["sign"] = [], py("convert_sign", A, T, gen)
+    s["pose"] = ["ref"], py("convert_pose", A, T, ref, gen)
     s["ring"] = ["ref"], py("convert_ring", A, T, ref, gen, V)
     for n in ("map", "close"): s[n] = ["ref"], py(f"convert_{n}", A, T, gen, ref, V)
     s["crew"] = ["ref"], py("crew", V, f"{ref}/menu/name8.npz")
@@ -134,7 +135,7 @@ def compile_program(w, *flags):
     subprocess.run([f"{gcc}-objcopy", "-O", "binary", "-j", ".high", f"{b}/stage.elf", f"{b}/1.BIN"], check=True)
 
 
-FILES = "CAR? PARTY? THROW? DUO? SHOW? PAIR?? MENU BOARD DEMO IDLE NAME LOAD? PORT? COURSE? TITLE TITLE2 RING CLOSE? HUD ENG? SAY? SAYC? SOUND STAGE??".split()
+FILES = "CAR? PARTY? THROW? DUO? SHOW? PAIR?? MENU BOARD POSE DEMO IDLE NAME LOAD? PORT? COURSE? TITLE TITLE2 RING CLOSE? HUD ENG? SAY? SAYC? SOUND STAGE??".split()
 
 
 def make_disc(w, out):

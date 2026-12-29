@@ -62,7 +62,7 @@ for i in range(21, 31):
             b = m[y:y + 8, x:x + 8].tobytes()
             if b not in kinds: kinds[b] = len(kinds); tiles += b
             cells.append(kinds[b])
-    f = struct.pack(">I", len(tiles)) + np.array(pal).astype(">u2").tobytes() + np.array(cells).astype(">u2").tobytes() + bytes(tiles); assert len(f) <= 0x24000, len(f)
+    f = struct.pack(">I", len(tiles)) + np.array(pal).astype(">u2").tobytes() + np.array(cells).astype(">u2").tobytes() + bytes(tiles); assert len(f) <= 0x16000, len(f)      # STILL_FILE in main.c
     open(f"{OUT}/COURSE{i - 21}.BIN", "wb").write(f); print("course", i, "colours", n, "bytes", len(f)); s = int(z[f"reg{i}"][9]) - 492; views.append((rgb(np.array(pal))[m[:, s:s + 320]] * 8, np.zeros((224, 320, 3), int)))
 
 tex, infos = bytearray(), b""

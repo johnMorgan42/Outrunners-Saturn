@@ -33,6 +33,7 @@ typedef struct { s16 anim, slow, side, up, traffic, pad; } CrashRow;
 
 /* Not called often: small, and in 1.BIN, which main() loads to the free memory behind the sprite lists. */
 #define SMALL __attribute__((optimize("Os"), noinline, section(".high")))
+#define HIGH_DATA __attribute__((section(".high.data,\"a\",@progbits!")))      /* constants that go with it */
 #define COLD __attribute__((optimize("Os"), noinline))
 extern const s16 sin_data[];
 
@@ -108,9 +109,16 @@ static void fill32(u32 dst, u32 v, u32 bytes)
 }
 
 static void hud_colours(void);
+/* The game counts in 1/300 s, so that it is as fast on a console with 50 fields a second as on one with 60: a field is 6 of them there, not 5,
+   and a step of the game (1/30 s) is 10. The timer runs a little slower there, too. */
+#define STEP 10
+static int pal, field = 3500, room = 380;           /* 50 fields? The timer's ticks in one, and how many of its blanking (519, or 1187) can be used */
+#define UNITS (5 + pal)
 SMALL static void video_init(void)
 {
     int i;
+    pal = VDP2(0x04) & 1;
+    if (pal) { field = 4170; room = 1048; }
     VDP2(0x00) = 0;                                 /* display off while loading */
     for (i = 0x0E; i < 0x120; i += 2) VDP2(i) = 0;
     VDP2(0x0E) = 0x1300;                            /* 4 banks, 2048 colours */
@@ -219,6 +227,13 @@ enum { P_RIGHT = 0x8000, P_LEFT = 0x4000, P_DOWN = 0x2000, P_UP = 0x1000, P_STAR
 
 static u16 pads[2];
 
+/* Analog controllers, as described in Sega's STN-38 and STN-43. The Arcade Racer wheel has one axis (0 left, 127 middle, 255 right), its paddles
+   are Up (left) and Down (right), and it has no L or R. The 3D Control Pad, with its switch at the circle, has a stick (128 in the middle) and
+   triggers (0 to 255), which also press L and R when they are far enough down. With the switch at the cross it is an ordinary pad. */
+enum { K_PAD = 0, K_WHEEL = 0x13, K_3D = 0x16 };
+static u8 swapped[2];                               /* a choice in the options, for an ordinary pad: gears on L and R, songs on Y and Z */
+static struct { u8 kind, x, gas, brake; u16 raw; } analog[2];       /* raw: the buttons alone, without the stick */
+
 static int pads_asked;
 COLD static void pad_ask(void)                      /* the answer takes 2.3 ms */
 {
@@ -230,10 +245,17 @@ COLD static void pad_ask(void)                      /* the answer takes 2.3 ms *
     R8(0x2010001F) = 0x10;                          /* INTBACK */
 }
 
+/* A stick as two buttons: down when half way, up again when nearer to the middle, so that it does not flutter. */
+COLD static u16 stick(u16 old, int at, u16 less, u16 more)
+{
+    return at < (old & less ? 88 : 64) ? less : at > (old & more ? 168 : 192) ? more : 0;
+}
+
 COLD static u16 pad_take(void)                           /* first pad; both are left in pads[] */
 {
     u32 guard = 200000, at = 0x20100021, i;
-    pads[0] = pads[1] = 0; pads_asked = 0;
+    u16 old[2] = { pads[0], pads[1] };
+    pads[0] = pads[1] = 0; pads_asked = 0; analog[0].kind = analog[1].kind = K_PAD;
     while ((R8(0x20100063) & 1) && --guard) ;
     if (!guard) return 0;
     for (i = 0; i < 2; i++) {                       /* a socket's state, then for its one pad: kind and length, data */
@@ -242,6 +264,12 @@ COLD static u16 pad_take(void)                           /* first pad; both are 
         if (n != 1) { for (; n && at < 0x2010005F; n--) at += 2 + 2 * (R8(at) & 0x0F); continue; }
         id = R8(at);
         if ((id & 0x0F) >= 2 && (id & 0xF0) <= 0x10) pads[i] = (u16)~(R8(at + 2) << 8 | R8(at + 4) | 7);
+        if (id == K_WHEEL || id == K_3D) { analog[i].kind = id; analog[i].x = R8(at + 6); analog[i].raw = pads[i]; }
+        if (id == K_3D) {                           /* in the menus the stick is a cross, and the right trigger is A */
+            pads[i] = (pads[i] & ~(P_L | P_R)) | stick(old[i], R8(at + 6), P_LEFT, P_RIGHT) | stick(old[i], R8(at + 8), P_UP, P_DOWN);
+            if (analog[i].raw & P_R) pads[i] |= P_A;    /* "foot the accelerator" */
+            analog[i].gas = R8(at + 10); analog[i].brake = R8(at + 12);
+        }
         at += 2 + 2 * (id & 0x0F);
     }
     return pads[0];
@@ -249,7 +277,7 @@ COLD static u16 pad_take(void)                           /* first pad; both are 
 
 static u16 pad_read(void) { pad_ask(); return pad_take(); }
 
-#define FIELD 3500                                  /* timer ticks in 1/60 s */
+#define SIXTIETH 3500                               /* timer ticks in 1/60 s */
 
 /* ------------------------------------------------------------ sprite list */
 typedef struct { u16 ctrl, link, pmod, colr, srca, size; s16 xa, ya, xb, yb, xc, yc, xd, yd; u16 grda, pad; } Cmd;
@@ -375,16 +403,17 @@ static u8 tour;                                     /* all 31 courses in one dri
 #endif
 static int autodrive, load_next, finished, stage, route = ROUTE,          /* route: auto-drive goes right at fork n if bit n is set */
     fade;
-static int easy, manual, gear, rpm, spin, time_left, time_up;  /* time in 1/30 s; easy: 0 arcade, 1 easy, 2 medium, as in the save file */
+static int easy, manual, manual2, gear, rpm, spin, time_left, time_up;  /* manual: what each player chose; in a race gear is 0 for automatic. time in 1/30 s; easy: 0 arcade, 1 easy, 2 medium, as in the save file */
 #ifndef START_TIME
 #define START_TIME 1200
 #endif
 #define START_WAIT 148                              /* ticks before GO, as in the arcade: 80 to fly up to the car, READY for the last 30 */
 #define FLIGHT (go_wait - (START_WAIT - 80))
-#define FLIGHT2 (go_wait + go_was - 2 * (START_WAIT - 80))       /* in half ticks */
+#define FLIGHT10 (STEP * FLIGHT - (go_wait - go_was) * behind)    /* in tenths of a tick, for the picture being drawn */
 static FAR struct { s32 f, x, y, half, clip; } pt[VIEW_SEGS];
 
-#define MAXVEH 16
+#define MAXVEH 32                                   /* as in the arcade (0x13840): China's cyclists need them */
+#define VEHS (two ? 16 : MAXVEH)                    /* split screen draws them twice, and has no time for more */
 typedef struct { s16 on, seg, frac, type, side, off, speed, brake, wobble, passed; } Vehicle;    /* frac: 128 = 1 segment */
 static FAR Vehicle veh[MAXVEH];
 static int next_spawn;
@@ -414,7 +443,9 @@ static FAR struct Other_player {
 static s32 lead_pos, trail_pos;                     /* car_pos of whoever is in front, and of the other */
 static int last_speed, winner;
 static int pull;                                    /* 0 to 36: how far the view is pulled back around a fork */
-static int pull_was, foe_pull_was, go_was;          /* drawn is the middle between these and now */
+static int pull_was, foe_pull_was, go_was;          /* before the last step */
+static int behind;                                  /* how long before the newest step of the game the picture being drawn is: 0 to 9 tenths of a step */
+#define PULL10 (STEP * pull - (pull - pull_was) * behind)
 static int halving;                                 /* the picture being drawn shows the time between two steps of the game */
 
 #define SWAP(a, b) do { __typeof__(a) t_ = a; a = b; b = t_; } while (0)
@@ -466,6 +497,7 @@ static FAR struct {
     int guest, running, quiet, heard, said;         /* running: the other one is in the race too; quiet: ticks since a packet came */
     int pauses, picks, sides, goal, mine;           /* as in the packets; goal: the other's time, mine: ours */
     s32 back;                                       /* segments << 15 the road was made longer by */
+    int talk;                                       /* our announcer still speaks in the lobby */
     const char *say; int alone;                     /* a race begun over the cable stays without rivals */
 } net;
 #define NET_X (net.guest ? 70 : -70)
@@ -505,7 +537,7 @@ SMALL static void game_reset(void)
     foe.car_pos = car_pos = 16 << 15;
     car_x = two ? -70 : linked ? NET_X : 0; foe.car_x = 70; steer = foe.steer = 0;
     finished = 0; state_time = 0; party_done = 0; party_heard = 0; titled = 0; foe.party_done = 0; foe.party_heard = 0; foe.titled = 0; foe.finished = 0; foe.state_time = 0; foe.spin = 0; foe.crash.on = foe.crash.safe = 0; foe.crash.height = 0;
-    if (stage == 0) { foe.speed = 0; foe.gear = manual; winner = 0; }
+    if (stage == 0) { foe.speed = 0; foe.gear = manual2; winner = 0; }
     go_wait = stage ? 0 : START_WAIT; go_said = 0; go_shown = smoke = foe.smoke = 0;
     if (stage == 0) { speed = tick = 0; time_left = START_TIME; time_up = 0; gear = manual; }
     spin = 0; net.back = 0; pull = foe.pull = 0; squat = foe.squat = puff = foe.puff = 0; sway = foe.sway = 0;
@@ -701,7 +733,7 @@ SMALL static void net_tell(int mode)
     Packet *out = &net.out;
     if (!linked && mode == C_RACE) return;
     out->mode = mode; out->at = car_pos + net.back; out->x = car_x; out->speed = speed; out->end = STAGE_END; out->turn = steer * 9 / 30; out->depth = course[stage].depth;
-    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0);
+    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0);
     out->go = go_wait; out->pauses = net.pauses; out->picks = net.picks; out->sides = net.sides;
     cable_send(out);
 }
@@ -731,8 +763,8 @@ static void traffic_step(int seg)
     int i, last = trail_pos >> 15;
     while (link.state != L_STAGE && next_spawn < (int)head->nspawn && spawns[next_spawn].trigger + link.join <= seg + VIEW_SEGS - 3) {
         const Spawn *s = &spawns[next_spawn++];
-        for (i = 0; i < MAXVEH && veh[i].on; i++) ;
-        if (i == MAXVEH) break;
+        for (i = 0; i < VEHS && veh[i].on; i++) ;
+        if (i == VEHS) break;
         veh[i] = (Vehicle){ 1, s->seg + link.join, 0, s->type, s->side, s->off, s->speed, s->brake, 0, 0 };
     }
     for (i = 0; i < MAXVEH; i++) {
@@ -747,7 +779,7 @@ static void traffic_step(int seg)
         if (v->wobble && ++v->wobble == 21) v->wobble = 0;
         if (v->wobble == 15 && vtypes[v->type].snd) sound_play(vtypes[v->type].snd == 0x35 ? S_HORN2 : S_HORN);
         if (v->passed != (v->seg < seg)) { v->passed = v->seg < seg; sound_play(pass_sound(vtypes[v->type].snd)); }
-        if (v->seg < last - 8 || v->seg > seg + 160 || v->seg > road_len - 100) v->on = 0;
+        if (v->seg < last - 8 || v->seg > seg + 120 || v->seg > road_len - 100) v->on = 0;
     }
 }
 
@@ -826,13 +858,97 @@ static void shift(u16 pad)
     u16 now = pad & ~shift_old;
     int to = gear, top;
     shift_old = pad;
-    if (!manual || crash.on) return;
+    if (!gear || crash.on) return;
     if ((now & P_Z) && gear < gears->count - 1) to = gear + 1;
     if ((now & P_Y) && gear > 1) to = gear - 1;
     if (to == gear) return;
     top = gears->ratio[to] << 8;
     if ((to > gear && rpm > 0xF000) || speed > top) spin = 12;       /* tyres squeal */
     gear = to;
+}
+
+/* Wheel and pedals as the arcade has them. Its program looks each one up in a table: 0xA0A0 copies them, 0xA1A3 and 0xA216 use them, and the
+   lists are per car at 0xADCC. How far the car turns, for every 8 steps of the wheel from the middle: */
+HIGH_DATA static const u8 wheel_turn[8][16] = {
+    { 0, 5, 11, 13, 15, 17, 19, 20, 21, 22, 24, 26, 26, 26, 26, 26 },
+    { 0, 4, 8, 11, 14, 16, 18, 19, 20, 22, 24, 26, 26, 26, 26, 26 },
+    { 0, 3, 7, 9, 12, 15, 18, 21, 23, 26, 28, 30, 30, 30, 30, 30 },
+    { 0, 4, 9, 12, 15, 17, 19, 21, 23, 24, 26, 30, 30, 30, 30, 30 },
+    { 0, 5, 9, 11, 14, 16, 17, 18, 20, 22, 23, 25, 25, 25, 25, 25 },
+    { 0, 4, 8, 11, 13, 15, 17, 18, 19, 21, 23, 25, 25, 25, 25, 25 },
+    { 0, 5, 8, 10, 12, 14, 16, 18, 20, 22, 23, 24, 26, 28, 30, 31 },
+    { 0, 5, 8, 10, 12, 14, 16, 18, 20, 21, 22, 23, 24, 26, 28, 30 } };
+HIGH_DATA static const u16 wheel_brake[8] = { 400, 400, 500, 500, 990, 200, 700, 400 };       /* a tick, pedal down */
+HIGH_DATA static const u16 wheel_slide[8] = { 300, 312, 286, 286, 240, 260, 182, 189 };       /* speed times turn, in 4096ths: the tyres slide */
+#define CAR_KIND ((who ? chosen2 : chosen) & 7)     /* the ninth car is like the yellow one */
+
+SMALL static int wheel_want(void)                         /* -31 to 31 */
+{
+    int at = analog[who].x * 2 - 255, far = (at < 0 ? -at : at) >> 1, k = (far - 4) >> 3, turn;
+    const u8 *row = wheel_turn[CAR_KIND];
+    if (far < (analog[who].kind == K_3D ? 11 : 8)) return 0;       /* the arcade's play is 8; a worn stick rests further off */
+    turn = k >= 15 ? row[15] : (row[k] * 8 + (row[k + 1] - row[k]) * ((far - 4) & 7) + 4) >> 3;       /* between its steps: evenly */
+    return at < 0 ? -turn : turn;
+}
+
+/* A pedal: -32 (the engine holds the car back) to 127, 0 at a quarter of the way (0xABCB). The brake (0xACCB) is the same without the part below 0. */
+SMALL static int pedal(int down)
+{
+    HIGH_DATA static const s16 at[] = { 0, 16, 32, 40, 46, 64, 168, 201, 216, 240, 256 };
+    HIGH_DATA static const s16 to[] = { -32, -30, -26, -23, -18, 0, 104, 121, 124, 127, 127 };
+    int i = 0;
+    while (down >= at[i + 1]) i++;
+    return to[i] + (to[i + 1] - to[i]) * (down - at[i]) / (at[i + 1] - at[i]);
+}
+
+SMALL static int sliding(void)
+{
+    int st = steer < 0 ? -steer : steer;
+    if (!analog[who].kind || autodrive || finished) return speed > 36000 && st > 27;
+    return speed > 0x6000 && (st * 20 >> 4) * (speed >> 4) * (speed < 0xA000 ? (speed + 0x6000) >> 8 : 256) >> 16 > wheel_slide[CAR_KIND];
+}
+
+/* In a race the analog controllers have buttons of their own. Here they become those of the pad; how far the pedals are down stays in analog[].
+   3D pad: right trigger, A or C accelerate, left trigger or B brake, up and down of the cross change the song.
+   Wheel: as in Sega Rally: B or C accelerate, Z brakes, Y brakes gently, right paddle a gear up, left paddle a gear down, A and X the song before
+   and after.
+   Ordinary pad: as it is, or with L, R and Y, Z changing places. While X is held Y and Z stay, for X, Y and Z together. */
+SMALL static u16 pad_race(void)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        u16 raw = analog[i].raw, out = pads[i] & (P_LEFT | P_RIGHT | P_START);
+        if (!analog[i].kind) {
+            out = pads[i];
+            if (!swapped[i]) continue;
+            out &= ~(P_L | P_R | P_Y | P_Z);
+            if (pads[i] & P_L) out |= P_Y;
+            if (pads[i] & P_R) out |= P_Z;
+            if (pads[i] & P_X) out |= pads[i] & (P_Y | P_Z);
+            else { if (pads[i] & P_Y) out |= P_L; if (pads[i] & P_Z) out |= P_R; }
+            pads[i] = out; continue;
+        }
+        if (analog[i].kind == K_3D) {
+            out |= raw & (P_X | P_Y | P_Z);
+            if (raw & P_UP) out |= P_R;
+            if (raw & P_DOWN) out |= P_L;
+            if (raw & (P_A | P_C)) analog[i].gas = 255;
+            if (raw & P_B) analog[i].brake = 255;
+            if (raw & (P_LEFT | P_RIGHT)) analog[i].x = raw & P_LEFT ? 0 : 255;
+        } else {
+            analog[i].gas = raw & (P_B | P_C) ? 255 : 0;
+            analog[i].brake = raw & P_Z ? 255 : raw & P_Y ? 128 : 0;
+            if ((raw & DRIVE) == DRIVE) out |= DRIVE;
+            if (raw & P_DOWN) out |= P_Z;
+            if (raw & P_UP) out |= P_Y;
+            if (raw & P_A) out |= P_L;
+            if ((raw & DRIVE) == P_X) out |= P_R;
+        }
+        if (analog[i].gas > 64) out |= P_A;
+        if (analog[i].brake > 64) out |= P_B;
+        pads[i] = out;
+    }
+    return pads[0];
 }
 
 /* What an engine's pull does to the speed: less drag, helped or hindered by the slope. Fitted to recorded arcade
@@ -863,22 +979,27 @@ static const u8 *swaying(void)
     return sway && sway <= 120 && *p != 255 ? p : 0;
 }
 
-COLD static s32 drive_force(int gas, int brake, int seg)
+#define PAD_BRAKE 128                               /* the button: stronger than the arcade's pedal */
+SMALL static s32 drive_force(int gas, int brake, int seg)       /* gas: -32 to 127; brake: 0 to 127 or PAD_BRAKE */
 {
     s32 pull = gears->pull[gear][speed >> 8], top = gears->ratio[gear] * 0xFFFF >> 8, a, to;
-    a = net_force(gas ? pull : -pull / 4, speed, seg);
-    if (gas) {
+    int locked = spin == 2;
+    a = net_force(gas == 127 ? pull : gas == -32 ? -pull / 4 : pull * gas / 127, speed, seg);
+    if (gas > 0) {
         if (a >= gears->spin && spin < 2) spin = 2;                            /* too much for the tyres */
         else if (a < gears->grip && spin == 2) spin = 0;
         if (spin == 2) a = gears->slip + 1;
         if (speed + a > top) a = (top - speed) / 30;
     } else if (spin == 2) spin = 0;
     if (spin > 2 && --spin == 2) spin = 0;
-    if (!gas && speed > top) a -= (speed - top) / 30;
-    if (brake) a = -900;
-    to = speed == 0 && gas ? 0xFF00 : (speed << 8) / gears->ratio[gear];
+    if (gas <= 0 && speed > top) a -= (speed - top) / 30;
+    if (brake) {                                    /* hard: the wheels lock, and go on slipping when the accelerator takes over. A gentle pedal does not (0xA87A, 0xA9D3) */
+        a = brake == PAD_BRAKE ? -900 : a - wheel_brake[CAR_KIND] * brake / 128;
+        if (speed && spin < 2 && a <= (locked ? -576 : -448)) spin = 2;
+    }
+    to = speed == 0 && gas > 0 ? gas * 0xFF00 / 127 : (speed << 8) / gears->ratio[gear];
     if (to > 0xFFFF) to = 0xFFFF;
-    rpm += (to - rpm) / (gas ? 3 : 6);
+    rpm += (to - rpm) / (gas > 0 ? 3 : 6);
     return a;
 }
 
@@ -968,19 +1089,22 @@ touch:
 /* One arcade logic step (1/30 s). */
 static void game_step(u16 pad)
 {
-    int seg = car_pos >> 15, want = 0, gas, brake, half = road_data[seg].half, from = car_pos >> 8;
+    int seg = car_pos >> 15, want = 0, gas, brake, wheel = analog[who].kind && !autodrive, half = road_data[seg].half, from = car_pos >> 8;
     s32 old = road_data[seg].yaw, turn, max, side, a, was;
-    gas = pad & (P_A | P_C | P_UP); brake = pad & (P_B | P_DOWN);
+    int i;
+    gas = pad & (P_A | P_C | P_UP) ? 127 : -32; brake = pad & (P_B | P_DOWN) ? PAD_BRAKE : 0;
+    if (wheel) { gas = pedal(analog[who].gas); brake = pedal(analog[who].brake); if (brake < 0) brake = 0; if (brake) gas = -32; }
     if (go_wait) {                                  /* the lights: only the engine answers */
         shift(pad);
         if (linked && !net.running) go_wait = START_WAIT;  /* the other console is still loading */
-        rpm += ((gas ? 0xE000 : 0x1000) - rpm) / 6;
+        rpm += ((gas > 0 ? 0x1000 + gas * 0xD000 / 127 : 0x1000) - rpm) / 6;
         if (!who && !--go_wait) { if (!demo_on) { music_play(song_file(music, stage)); ticker_start(music); radio_tune(); if (music == RADIO) radio_talk(1); } go_shown = 45; sound_play(S_GO); sound_play(S_CROWD); }
         return;
     }
     if (!who && go_shown) go_shown--;
     if (pad & P_LEFT) want = -30;
     if (pad & P_RIGHT) want = 30;
+    if (wheel) want = wheel_want();
     if (autodrive) {
         /* aim for the road centre, leading the bend */
         s32 t = (s16)((road_data[seg + 4].yaw - road_data[seg].yaw) << 4) >> 4;
@@ -1018,21 +1142,22 @@ static void game_step(u16 pad)
         want = t * speed / 90000 - (car_x - to) / 4;
         if (want > 30) want = 30;
         if (want < -30) want = -30;
-        gas = 1; brake = 0;
+        gas = 127; brake = 0;
     }
-    if (time_left == 0) gas = 0;                    /* out of time: roll to a stop */
-    if (crash.on) { gas = brake = want = 0; }
+    if (time_left == 0 && gas > -32) gas = -32;                  /* out of time: roll to a stop */
+    if (crash.on) { gas = -32; brake = want = 0; }
     braking = brake;
 
-    steer += steer < want ? (want - steer > 5 ? 5 : want - steer) : (steer - want > 5 ? -5 : want - steer);
-    if (autodrive && manual) {
+    i = wheel ? 15 : 5;                             /* the arcade's wheel acts at once; this only softens a stick that is let go */
+    steer += steer < want ? (want - steer > i ? i : want - steer) : (steer - want > i ? -i : want - steer);
+    if (autodrive && gear) {
         if (rpm > 0xF400 && gear < gears->count - 1) pad |= P_Z;
         if (rpm < 0x7000 && gear > 1) pad |= P_Y;
     }
     shift(pad);
     a = drive_force(gas, brake, seg);
-    sway = crash.on || finished || !gas ? 0 : sway ? sway + (sway < 121) : speed == 0;
-    smoke = crash.on ? 0 : finished ? braking && speed : (spin == 2 && speed) || swaying() || (brake && speed > 24000) ? 1 : speed > 36000 && (steer > 27 || steer < -27) ? 2 : 0;
+    sway = crash.on || finished || gas <= 0 ? 0 : sway ? sway + (sway < 121) : speed == 0;
+    smoke = crash.on ? 0 : finished ? braking && speed : (spin == 2 && speed) || swaying() || (brake && speed > 24000) ? 1 : sliding() ? 2 : 0;
     was = speed;
     side = car_x < 0 ? -car_x : car_x;
     if (side > half - 24 && speed > 20000) a = -1100;                    /* on the dirt */
@@ -1113,6 +1238,30 @@ static void players_touch(void)
 }
 
 /* ------------------------------------------------------------ drawing */
+/* Where something is on the screen that is AT (128 = 1 segment) along the road and OFF from its middle. Returns its size, 4096: life size,
+   0: too close. Far away it is between road points K and K + 1. Near the view one of them may be out of sight, and the size between them
+   is quite another. */
+static struct { s32 x, y, z, sy, cy, sp, cp; } cam;
+static __attribute__((noinline)) s32 spot(int k, int at, s32 off, s32 *x, s32 *y)
+{
+    const Road *r = &road_data[at >> 7];
+    int a = at & 127;
+    if (pt[k].f && pt[k].f < 0x300 >> two && k + 1 < VIEW_SEGS && pt[k + 1].f) {
+        s32 f = (pt[k].f * (128 - a) + pt[k + 1].f * a) >> 7;
+        *x = 160 + ((pt[k].x * (128 - a) + pt[k + 1].x * a) >> 7) + ((off * f) >> 12); *y = (pt[k].y * (128 - a) + pt[k + 1].y * a) >> 7;
+        return f;
+    }
+    {
+    s32 dx = (r->x << 4) + ((r[1].x - r->x) * a >> 3) - cam.x, dy = (r->y << 4) + ((r[1].y - r->y) * a >> 3) - cam.y, dz = (r->z << 4) + ((r[1].z - r->z) * a >> 3) - cam.z;
+    s32 d = ((s64)dx * cam.sy + (s64)dz * cam.cy) >> 14, z = ((s64)d * cam.cp - (s64)dy * cam.sp) >> 14, f;
+    if (z < 100 << 4) return 0;
+    f = (786432 << (4 - two)) / z;
+    *x = 160 + (((s32)(((s64)dx * cam.cy - (s64)dz * cam.sy) >> 14) * f) >> 16) + ((off * f) >> 12);
+    *y = (222 >> two) - ((s32)(((s64)dy * cam.cp + (s64)d * cam.sp) >> 14) * f >> 16);
+    return f;
+    }
+}
+
 static void draw_sprite(s32 x, s32 y, s32 w, s32 h, s32 clip, int flip, u32 at, const Tex *t)
 {
     Cmd *c;
@@ -1195,14 +1344,13 @@ static void draw_mover(int i, int k)
 {
     const Mover *m = &movers[i];
     const Tex *t;
-    s32 a = mv[i].pos & 127, b = 128 - a, f, x, y, w, h;
+    s32 f, x, y, w, h;
     int n;
     u32 at;
     if (!mv[i].t && !(m->kind & WAITS)) return;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    x = 160 + ((pt[k].x * b + pt[k + 1].x * a) >> 7) + (((m->side * pt[k].half + mv[i].x) * f) >> 12);
-    y = ((pt[k].y * b + pt[k + 1].y * a) >> 7) + ((mv[i].y * f) >> 12);
+    f = spot(k, mv[i].pos, m->side * pt[k].half + mv[i].x, &x, &y);
+    if (!f || f > 0x1200 >> two) return;
+    y += (mv[i].y * f) >> 12;
     mv[i].at = x - 160;
     if (m->kind & PACES) { w = (m->leady * f) >> 12 << (m->dbl & 3); x += mv[i].right ? -w : w; }     /* one part of a figure: the sleigh, the reindeer */
     if (x < -300 || x > 620 || y < -300 || y > 500) return;
@@ -1229,15 +1377,11 @@ static void draw_vehicle(const Vehicle *v, int k)
     const Tex *t;
     Tex lit;
     int row;
-    s32 a = v->frac, b = 128 - a, f, x, y, off, s, w, h;
+    s32 x, y, s, w, h, f = spot(k, (v->seg << 7) + v->frac, veh_x(v), &x, &y);
     int fr, flip;
     u32 at;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    if (f > 0x1800 >> two) return;
-    off = v->side * pt[k].half + v->off;
-    x = ((pt[k].x + ((off * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((off * pt[k + 1].f) >> 12)) * a) >> 7;
-    y = (pt[k].y * b + pt[k + 1].y * a) >> 7;
+    if (!f || f > 0x1800 >> two) return;
+    x -= 160;
     if (ty->count < 32) fr = (beat >> 1) % ty->count;           /* running */
     else {                                          /* seen from the left or right */
         fr = ((s16)((road_data[car_pos >> 15].yaw - road_data[v->seg].yaw) << 4) >> 6) + (x >> 2) + 16 + shake[v->wobble];
@@ -1256,19 +1400,16 @@ static void draw_vehicle(const Vehicle *v, int k)
     draw_sprite(160 + x + ((view->x * s) >> 8) - (w >> 1), y + ((view->y * s) >> 8) - h + 1, w, h, pt[k].clip, flip, at, t);
 }
 
-static void draw_rival(int i, int k)
+COLD static void draw_rival(int i, int k)
 {
     const Rival *r = &rival[i];
     const CarView *cv;
     const Tex *t;
     Tex lit;
-    s32 a = r->pos >> 8 & 127, b = 128 - a, f, x, y, w, h, off;
+    s32 x, y, w, h, off, f = spot(k, r->pos >> 8, r->x, &x, &y);
     int turn, flip;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    if (f > 0x1200 >> two) return;
-    x = ((pt[k].x + ((r->x * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((r->x * pt[k + 1].f) >> 12)) * a) >> 7;
-    y = (pt[k].y * b + pt[k + 1].y * a) >> 7;
+    if (!f || f > 0x1200 >> two) return;
+    x -= 160;
     /* seen from the left or right, or steering */
     turn = ((s16)((road_data[car_pos >> 15].yaw - road_data[r->pos >> 15].yaw) << 4) >> 6) + (x >> 3) - r->turn / 2;
     flip = turn < 0; if (flip) turn = -turn;
@@ -1291,18 +1432,15 @@ static const CarView *sitting(u32 mem, int side, int tex, s32 v)
 }
 
 /* The other player, with the pictures of their own car file. */
-static void draw_foe(int k)
+COLD static void draw_foe(int k)
 {
     const CarView *cv;
     const Tex *t;
     Tex lit;
-    s32 a = foe.car_pos >> 8 & 127, b = 128 - a, f, x, y, w, h, off;
+    s32 x, y, w, h, off, f = spot(k, foe.car_pos >> 8, foe.car_x, &x, &y);
     int turn, flip, n;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    if (f > 0x900) return;
-    x = ((pt[k].x + ((foe.car_x * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((foe.car_x * pt[k + 1].f) >> 12)) * a) >> 7;
-    y = (pt[k].y * b + pt[k + 1].y * a) >> 7;
+    if (!f || f > 0x900) return;
+    x -= 160;
     turn = ((s16)((road_data[car_pos >> 15].yaw - road_data[foe.car_pos >> 15].yaw) << 4) >> 6) + (x >> 2) - foe.steer / 3;
     flip = turn < 0; if (flip) turn = -turn;
     cv = &foe.normal[turn < 3 ? 4 : turn < 6 ? 3 : turn < 10 ? 2 : turn < 17 ? 1 : 0];
@@ -1749,17 +1887,18 @@ SMALL static void draw_flag(int x, int y, s32 f)    /* the foot of the car, and 
 }
 
 /* Before the start the view flies up to the car from behind: how far it still has to go, measured in the arcade.
-   It is also pulled back, and up, from well before every fork until some way behind it. */
+   It is also pulled back, and up, from well before every fork until some way behind it. And when the car leans back it stays behind,
+   so that the car gets smaller, and comes nearer when it is braked hard (0xA667). */
 #define PULL 36                                     /* ticks */
 static s32 view_back(void)
 {
-    int m = FLIGHT2;
-    return m > 0 ? m * 2240 : ((pull + pull_was) * 95 << 8) / PULL;
+    int m = FLIGHT10;
+    return m > 0 ? m * 448 : (PULL10 * 19 << 8) / PULL - squat * 256;
 }
 static s32 view_tilt(void)                          /* and how much steeper it looks down, 4096 to the circle: at first from high above */
 {
-    int m = FLIGHT2;
-    return m <= 0 ? (pull + pull_was) * 69 / PULL + squat : m < 28 ? m * 9 / 4 : 23 + m * 17 / 12;
+    int m = FLIGHT10;
+    return m <= 0 ? PULL10 * 69 / (5 * PULL) + squat : m < 140 ? m * 9 / 20 : 23 + m * 17 / 60;
 }
 
 COLD static void pull_step(void)                   /* once per tick and player */
@@ -1770,12 +1909,11 @@ COLD static void pull_step(void)                   /* once per tick and player *
     else pull -= pull > 0;
 }
 
-/* The car was drawn as from close by, from command I on: make it as small as it is at road point K. */
-static void draw_shrunk(int i, int k)
+/* The car was drawn as from close by, from command I on: make it as small as it is where it stands. */
+COLD static void draw_shrunk(int i)
 {
-    s32 a = car_pos >> 8 & 127, b = 128 - a, f = ((pt[k].f * b + pt[k + 1].f * a) >> 7) << two, foot = two ? oy + 111 : 223;
-    s32 x0 = 160 + (((pt[k].x + ((car_x * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((car_x * pt[k + 1].f) >> 12)) * a) >> 7);
-    s32 y0 = oy + ((pt[k].y * b + pt[k + 1].y * a) >> 7);
+    s32 x0, y0, f = spot(0, car_pos >> 8, car_x, &x0, &y0) << two, foot = two ? oy + 111 : 222;
+    y0 += oy;
     for (; i < ncmd; i++) {
         Cmd *c = &cmds[i];
         if ((c->ctrl & 15) > 1) continue;
@@ -1783,7 +1921,7 @@ static void draw_shrunk(int i, int k)
         c->xa = x0 + (((c->xa - 160) * f) >> 12); c->xc = x0 + (((c->xc - 160) * f) >> 12);
         c->ya = y0 + (((c->ya - foot) * f) >> 12); c->yc = y0 + (((c->yc - foot) * f) >> 12);
     }
-    if (FLIGHT2 > 0) draw_flag(x0, y0, f);
+    if (FLIGHT10 > 0) draw_flag(x0, y0, f);
 }
 
 /* After the fork an arrow below the car shows which way was taken; it slides out as the view comes back. */
@@ -1857,13 +1995,6 @@ SMALL static void lap_draw(void)
     c->xa = x + 96; c->ya = two ? oy + 34 : 64;
 }
 
-/* Leaning back lifts the car on the screen, with all that belongs to it: from this command on */
-static void lift(int from)
-{
-    int up = -squat * 3 >> (3 + two);
-    if (!finished) for (; from < ncmd; from++) if ((cmds[from].ctrl & 15) < 4) { cmds[from].ya -= up; cmds[from].yc -= up; }
-}
-
 /* 1st or 2nd at the bottom left of each half. When the lead changes it comes twice as large, three times, and then shrinks (0.2 s apart,
    as recorded in the arcade). Its pictures come with every PAIRnn.BIN. */
 #define PLACES 1600
@@ -1899,8 +2030,11 @@ static void draw_frame(View *v)
     s32 cx = lerp(r[0].x << 4, r[1].x << 4, q) + ((car_x * COS(yaw)) >> 10) - (s32)(((s64)sy * cp * 192) >> 24);
     s32 cz = lerp(r[0].z << 4, r[1].z << 4, q) - ((car_x * SIN(yaw)) >> 10) - (s32)(((s64)cy * cp * 192) >> 24);
     s32 cyy = lerp(r[0].y << 4, r[1].y << 4, q) + ((192 * sp) >> 10);
+    cam.x = cx; cam.y = cyy; cam.z = cz; cam.sy = sy; cam.cy = cy; cam.sp = sp; cam.cp = cp;
     int first = seg - 2 < 0 ? 0 : seg - 2, py = 0, px = 0, pw = 0, have = 0, bottom = vh, near = -1, far = -1;
     const int far_segs = two ? 72 : VIEW_SEGS;      /* what is farther is less than a point high on half a screen */
+    const Vehicle *there[MAXVEH];
+    int cars = 0;
     int own_act = act.on == A_CRASH || (act.on == A_GESTURE && !crash.on && act.done >= throw->first);
 
     tab += oy;
@@ -1913,10 +2047,11 @@ static void draw_frame(View *v)
         s32 d = ((s64)dx * sy + (s64)dz * cy) >> 14, x = ((s64)dx * cy - (s64)dz * sy) >> 14;
         s32 z = ((s64)d * cp - (s64)dy * sp) >> 14, Y = ((s64)dy * cp + (s64)d * sp) >> 14;
         s32 f, sx, scy, sw;
+        pt[k].half = p->half; pt[k].clip = vh - 1;
         if (z < 100 << 4) { pt[k].f = 0; continue; }
         f = (786432 << (4 - two)) / z;                      /* 4096 = life size, at the car */
         sx = ((s64)x * f) >> 12; scy = ((222 >> two) << 4) - (s32)(((s64)Y * f) >> 12); sw = (p->half * f) >> 5;
-        pt[k].f = f; pt[k].x = sx >> 4; pt[k].y = scy >> 4; pt[k].half = p->half;
+        pt[k].f = f; pt[k].x = sx >> 4; pt[k].y = scy >> 4;
         if (have && scy < py) {
             int y0 = (py + 15) >> 4, y1 = (scy + 15) >> 4, l, kind = segset[first + k - 1], m;
             if (near < 0) near = far = kind;        /* like the arcade, the nearest road decides for the whole view */
@@ -1968,20 +2103,19 @@ static void draw_frame(View *v)
     if (!who) { clear_off(); list_begin(); }
     if (stage == 26) draw_lights();
     if (!swap_now && link.state != L_STAGE && (!turn.t || turn.done)) draw_marks(vyaw16 >> 6, v->bg_y, top);     /* they belong to the first background */
+    for (i = 0; i < MAXVEH; i++) if (veh[i].on) there[cars++] = &veh[i];
     for (k = far_segs - 1; k >= 0; k--) {
         int s = first + k, j;
-        if (pt[k].f == 0 || pt[k].f > 0x1200 >> two) continue;
-        if (link.state >= L_STAGE || two || s < (int)head->nseg)     /* the old stage's list ends there, while its pictures wait */
+        if (pt[k].f && pt[k].f <= 0x1200 >> two && (link.state >= L_STAGE || two || s < (int)head->nseg))    /* the old stage's list ends there, while its pictures wait */
             for (j = obj_index[s + 1] - 1; j >= obj_index[s]; j--) if (HERE(        /* of two in one place the first is in front: the lights on a tree */&obj_data[j])) draw_object(&obj_data[j], k);
         for (j = 0; j < nmovers; j++) if (mv[j].t >= 0 && mv[j].pos >> 7 == s) draw_mover(j, k);
-        for (j = 0; j < MAXVEH; j++) if (veh[j].on && veh[j].seg == s) draw_vehicle(&veh[j], k);
+        for (j = 0; j < cars; j++) if (there[j]->seg == s) draw_vehicle(there[j], k);
         if (!finished || seg < road_end + 330) for (j = 0; j < RIVALS; j++) if (cars_shown && rival[j].pos >> 15 == s) draw_rival(j, k);
         if (two && foe.car_pos >> 15 == s) draw_foe(k);
         if (eye != car_pos && s == car_pos >> 15) {     /* some of the traffic is in front of it */
             i = ncmd;
             if (own_act) draw_act(); else draw_car(0, 0, 3);
-            lift(i);
-            draw_shrunk(i, k);
+            draw_shrunk(i);
         }
     }
     clear_off();
@@ -1990,12 +2124,10 @@ static void draw_frame(View *v)
         c->pmod = 0x0088; c->colr = (CAR_VRAM + party->to + party->first) >> 3; c->srca = (CAR_VRAM + party->to + party->first + 32) >> 3;
         c->size = 36 << 8 | 46; c->xa = 16; c->ya = 99;
     }
-    i = ncmd;
-    if (eye != car_pos) { draw_arrow(); i = ncmd; }
+    if (eye != car_pos) draw_arrow();
     else if (own_act) draw_act();
     else if ((step = parked())) draw_figures(party, step, party_done, 0);
     else draw_car(0, 0, 3);
-    lift(i);
     draw_sign();
     lap_draw(); draw_sign_word();
     if (two) draw_place();
@@ -2047,48 +2179,51 @@ static void draw_both(View *v)
 
 
 /* The game counts 30 steps a second, but there are 60 pictures: every other one shows everything halfway between the last step and
-   the one before. keep_places() remembers where all was before a step. halfway(1) moves it back by half a step, halfway(0) puts it where
-   it belongs. What has moved too far was not driving, but put somewhere else, and stays there. */
-static FAR struct { s32 pos[2], x[2], squat[2], height[2], veh[MAXVEH], rival[RIVALS][2], mv[MAXMOVE][3]; } was;
+   the one before. With 50 (or 25) pictures it is another part of the way each time. keep_places() remembers where all was before a step.
+   halfway(1) moves it back by BEHIND tenths of a step, halfway(0) puts it where it belongs. What has moved too far was not driving, but put
+   somewhere else, and stays there. */
+#define WAS places[0]                               /* places[1]: the true ones, while halfway(1) is in force */
+static FAR struct { s32 pos[2], x[2], squat[2], height[2], veh[MAXVEH], rival[RIVALS][2], mv[MAXMOVE][3]; } places[2];
 
 COLD static void places_moved(int by)                    /* the road is counted from another place: segments */
 {
     int i;
-    was.pos[0] -= by << 15; was.pos[1] -= by << 15;
-    for (i = 0; i < MAXVEH; i++) was.veh[i] -= by << 7;
-    for (i = 0; i < RIVALS; i++) was.rival[i][0] -= by << 15;
-    for (i = 0; i < MAXMOVE; i++) was.mv[i][0] -= by << 7;
+    WAS.pos[0] -= by << 15; WAS.pos[1] -= by << 15;
+    for (i = 0; i < MAXVEH; i++) WAS.veh[i] -= by << 7;
+    for (i = 0; i < RIVALS; i++) WAS.rival[i][0] -= by << 15;
+    for (i = 0; i < MAXMOVE; i++) WAS.mv[i][0] -= by << 7;
 }
 
 COLD static void keep_places(void)
 {
     int i;
-    was.pos[0] = car_pos; was.pos[1] = foe.car_pos; was.x[0] = car_x; was.x[1] = foe.car_x; was.squat[0] = squat; was.squat[1] = foe.squat; was.height[0] = crash.height; was.height[1] = foe.crash.height;
+    WAS.pos[0] = car_pos; WAS.pos[1] = foe.car_pos; WAS.x[0] = car_x; WAS.x[1] = foe.car_x; WAS.squat[0] = squat; WAS.squat[1] = foe.squat; WAS.height[0] = crash.height; WAS.height[1] = foe.crash.height;
     pull_was = pull; foe_pull_was = foe.pull; go_was = go_wait;
-    for (i = 0; i < MAXVEH; i++) was.veh[i] = veh[i].on ? (veh[i].seg << 7) + veh[i].frac : -1 << 24;
-    if (cars_shown) for (i = 0; i < RIVALS; i++) { was.rival[i][0] = rival[i].pos; was.rival[i][1] = rival[i].x; }
-    for (i = 0; i < nmovers; i++) { was.mv[i][0] = mv[i].pos; was.mv[i][1] = mv[i].x; was.mv[i][2] = mv[i].y; }
+    for (i = 0; i < MAXVEH; i++) WAS.veh[i] = veh[i].on ? (veh[i].seg << 7) + veh[i].frac : -1 << 24;
+    if (cars_shown) for (i = 0; i < RIVALS; i++) { WAS.rival[i][0] = rival[i].pos; WAS.rival[i][1] = rival[i].x; }
+    for (i = 0; i < nmovers; i++) { WAS.mv[i][0] = mv[i].pos; WAS.mv[i][1] = mv[i].x; WAS.mv[i][2] = mv[i].y; }
 }
 
-static void halve(s32 *now, s32 *old, s32 far)      /* old keeps the true place meanwhile */
+static void halve(s32 *now, const s32 *old, s32 far)
 {
-    s32 a = *now;
-    if (halving) { s32 d = a - *old; if (d < far && d > -far) *now = a - (d >> 1); *old = a; } else *now = *old;
+    s32 a = *now, *keep = (s32 *)old + sizeof WAS / 4;
+    if (halving) { s32 d = a - *old; *keep = a; if (d < far && d > -far) *now = a - (behind == STEP / 2 ? d >> 1 : d * behind / STEP); } else *now = *keep;
 }
 
 COLD static void halfway(int on)
 {
     int i;
+    if (!behind) return;
     halving = on;
-    halve(&car_pos, &was.pos[0], 4 << 15); halve(&car_x, &was.x[0], 100);
-    halve(&squat, &was.squat[0], 100); halve(&crash.height, &was.height[0], 200);
-    if (two) { halve(&foe.squat, &was.squat[1], 100); halve(&foe.crash.height, &was.height[1], 200); halve(&foe.car_pos, &was.pos[1], 4 << 15); halve(&foe.car_x, &was.x[1], 100); }
+    halve(&car_pos, &WAS.pos[0], 4 << 15); halve(&car_x, &WAS.x[0], 100);
+    halve(&squat, &WAS.squat[0], 100); halve(&crash.height, &WAS.height[0], 200);
+    if (two) { halve(&foe.squat, &WAS.squat[1], 100); halve(&foe.crash.height, &WAS.height[1], 200); halve(&foe.car_pos, &WAS.pos[1], 4 << 15); halve(&foe.car_x, &WAS.x[1], 100); }
     for (i = 0; i < MAXVEH; i++) if (veh[i].on) {
         s32 p = (veh[i].seg << 7) + veh[i].frac;
-        halve(&p, &was.veh[i], 4 << 7); veh[i].seg = p >> 7; veh[i].frac = p & 127;
+        halve(&p, &WAS.veh[i], 4 << 7); veh[i].seg = p >> 7; veh[i].frac = p & 127;
     }
-    if (cars_shown) for (i = 0; i < RIVALS; i++) { halve(&rival[i].pos, &was.rival[i][0], 4 << 15); halve(&rival[i].x, &was.rival[i][1], 100); }
-    for (i = 0; i < nmovers; i++) if (mv[i].t > 0) { halve(&mv[i].pos, &was.mv[i][0], 4 << 7); halve(&mv[i].x, &was.mv[i][1], 1000); halve(&mv[i].y, &was.mv[i][2], 1000); }
+    if (cars_shown) for (i = 0; i < RIVALS; i++) { halve(&rival[i].pos, &WAS.rival[i][0], 4 << 15); halve(&rival[i].x, &WAS.rival[i][1], 100); }
+    for (i = 0; i < nmovers; i++) if (mv[i].t > 0) { halve(&mv[i].pos, &WAS.mv[i][0], 4 << 7); halve(&mv[i].x, &WAS.mv[i][1], 1000); halve(&mv[i].y, &WAS.mv[i][2], 1000); }
 }
 
 /* Engine, tyres and the sounds that belong to a place on the road; once per drawn frame. */
@@ -2123,28 +2258,26 @@ COLD static void sound_rivals(void)
     }
 }
 
-SMALL static void sound_step(u16 pad)
+SMALL static void sound_step(void)
 {
     /* split screen: each player to one side, the second on voices of their own */
     /* pitch of the strongest note in the yellow car's arcade engine at every 32nd step of its rev counter, in 1/8 Hz */
     static const u16 revs[9] = { 586, 762, 1056, 1238, 1446, 1696, 1974, 2256, 2498 };
     int r = rpm < 0x800 ? 8 : rpm > 0xF800 ? 0xF8 : rpm >> 8, hz = revs[r >> 5] + (((revs[(r >> 5) + 1] - revs[r >> 5]) * (r & 31)) >> 5);
     int mix = r < 80 ? 0 : r > 176 ? 96 : r - 80, side = car_x < 0 ? -car_x : car_x, moving = speed > 12000 && !crash.on;
-    int st = steer < 0 ? -steer : steer, idle = r < 80 ? (80 - r) / 6 : 0;
+    int idle = r < 80 ? (80 - r) / 6 : 0;
     sound_voices(who ? 18 : 0, !two ? 0 : who ? 0x04 : 0x14);
     /* two recordings, one of low revs and one of high, faded across each other */
     sound_loop(S_ENGINE, hz * 1024 / 1142, mix == 96 ? OFF : mix < 48 ? idle + mix / 8 : 6 + (mix - 48));
     sound_loop(S_ENGINE2, hz * 1024 / 1818, mix == 0 ? OFF : mix > 48 ? (96 - mix) / 8 : 6 + (48 - mix));
-    sound_loop(S_BRAKE, 1024, !finished && (moving && (pad & (P_B | P_DOWN)) ? 1 : spin > 1 && speed > 0 && !crash.on ? 1 : 0) ? 8 : OFF);
-    sound_loop(S_SLIDE, 1024, moving && speed > 36000 && st > 27 ? 8 : OFF);
+    sound_loop(S_BRAKE, 1024, !finished && (moving && braking ? 1 : spin > 1 && speed > 0 && !crash.on ? 1 : 0) ? 8 : OFF);
+    sound_loop(S_SLIDE, 1024, moving && sliding() ? 8 : OFF);
     sound_loop(S_DIRT, 1024, moving && (crash.bump || side > road_data[car_pos >> 15].half - 24) ? 6 : OFF);
     last_speed = speed;
 #ifdef RIVONLY                                      /* test: hear only the others */
     sound_voices(0, 0); for (r = 0; r < 5; r++) sound_loop(r, 1024, OFF);
 #endif
-    if (who) return;
-    sound_rivals();
-    if (extended) extended--;
+    if (!who) sound_rivals();
 }
 
 static const char *const rank[] = { "1ST PLACE", "2ND PLACE", "3RD PLACE", "4TH PLACE", "5TH PLACE", "6TH PLACE", "7TH PLACE", "8TH PLACE" };
@@ -2158,7 +2291,7 @@ SMALL static void hud_gauge(int row)
     for (i = 0; i < 45; i++) g[i] = HUD_BLANK;
     hud_pic(g, 9, H_REVS + (finished && !speed ? 0 : rpm > 0xFFFF ? 16 : rpm < 0 ? 0 : (rpm + 0x800) >> 12));
     i = gears->count - 1;                       /* plates for 2 to 6 gears */
-    hud_pic(g + 28, 9, manual ? H_GEARS + i * (i - 1) / 2 - 1 + gear - 1 : H_AUTO);
+    hud_pic(g + 28, 9, gear ? H_GEARS + i * (i - 1) / 2 - 1 + gear - 1 : H_AUTO);
     for (i = 5, k = 0; i > 2 && (n || !k); i--, k++, n /= 10) hud_pic(g + 9 + i, 9, H_SPEED + n % 10);
     hud_pic(g + 15, 9, H_KMH);
     for (i = 0; i < 5; i++) copy32((u32)HUD_AT(30, row + i), g + 9 * i, 36);
@@ -2210,6 +2343,13 @@ COLD static void hud_stage(int y, int at)
     if (!TOUR && depth >= 5) for (i = 0; i < 2; i++) *HUD_AT(17, y + i) = (u32)(hud_head + 4)[0] << 16 | (E_CHR / 32 + 2 * clock_tens + i);
 }
 
+SMALL static const char *keys_of(int song)          /* beside the start lights, for the controller that is plugged in */
+{
+    int k = analog[who].kind;
+    if (song) return k == K_3D ? "UP: OTHER SONG" : k ? "A, X: OTHER SONG" : swapped[who] ? "Y, Z: OTHER SONG" : "L, R: OTHER SONG";
+    return k == K_3D ? "R: GO  L: STOP" : k ? "C: GO  Z: STOP" : "A: GO  B: STOP";
+}
+
 /* Laid out like the whole screen in the arcade. t: the clock, or -1 if it is as before */
 SMALL static void hud_half(int t)
 {
@@ -2225,7 +2365,7 @@ SMALL static void hud_half(int t)
     hud_gauge(y + 8);
     hud_print(2, y + 4, blank + 1);
     if (!LAST && !link.state && (car_pos >> 15) > road_end - 200) hud_forks(y + 4);
-    else if (go_wait) hud_print(2, y + 4, who ? "A: GO  B: STOP" : "L, R: OTHER SONG");
+    else if (go_wait) hud_print(2, y + 4, keys_of(!who));
     if (say == shown[who] && tick > 1) return;
     shown[who] = say;
     for (i = 5; i < 11; i++) hud_print(1, y + i, blank + (go_wait == 0 || say == ready ? 7 : 0));
@@ -2281,8 +2421,8 @@ SMALL static void hud_update(void)
     else if (net.alone) hud_print(31, 4, "       ");
     if (!LAST && !link.state && (car_pos >> 15) > road_end - 200) hud_forks(6);
     else if (!titled) hud_print(2, 6, "                                    ");
-    hud_print(2, 25, go_wait ? "A: GO  B: STOP" : "              ");
-    hud_print(2, 26, go_wait ? "L, R: OTHER SONG" : "                ");
+    hud_print(2, 25, go_wait ? keys_of(0) : "              ");
+    hud_print(2, 26, go_wait ? keys_of(1) : "                ");
     hud_print(2, 24, autodrive ? "AUTO DRIVE" : "          ");
     if (!go_wait) hud_print(15, 11, finished && LAST && (cars_shown || net.goal) ? rank[place - 1] : "         ");
     if (linked && !net.running) { net.say = "WAITING FOR THE OTHER PLAYER"; net.said = 2; }
@@ -2605,11 +2745,11 @@ SMALL static void stage_on(void)
     stage_road(); find_lead();
     net.back = 0; state_time = foe.state_time = 0;
     mix.first = mix.count = mix.key = 0; effects_reset();
-    sound_play(S_STAGE);
 }
 
 /* The announcer's lines (convert_voices.py) */
 #ifndef SAY_MEM
+#define HIGH_MEM 0x060DF000                         /* 1.BIN, as in saturn.ld */
 #define SAY_MEM 0x060EC000                          /* SAYM.BIN or SAYR.BIN, behind 1.BIN */
 #endif
 #define SAY_WIDE 0x06086000                         /* SAYB.BIN, only in the menus */
@@ -2746,14 +2886,14 @@ SMALL static void link_step(void)
     }
 }
 
-COLD static void picture_open(const u8 *p);
+SMALL static void picture_open(const u8 *p);
 static void menu_sprite(const Tex *t, u32 base, int x, int y, int w, int h, int turned);
 /* ------------------------------------------------------------ while the disc is read */
 /* LOADn.BIN (convert_load.py): the portrait of the player's car with its name, and the small cars that drive below it over the word LOADING */
 #define LOAD_TEX 0x4000
 #define LOAD_WORD 256                               /* the middle of the word less half a car: there it is when everything has been read */
 static FAR struct { int on, base, total, x, since; u16 last; Tex ride[2]; } loading;
-COLD static void loading_draw(void)
+SMALL static void loading_draw(void)
 {
     int n, t = loading.x >> 1 & 1;
     if (++loading.since < 2 || (loading.on > 1 && !(VDP1(0x10) & 2) && loading.since < 30)) return;
@@ -2765,11 +2905,11 @@ COLD static void loading_draw(void)
     VDP1(0x04) = 2; VDP1(0x02) = 3;
 }
 
-static void loading_step(int sectors)               /* as often as sectors come; the car moves on once in a field at most */
+static void loading_step(int sectors)               /* as often as sectors come; the car moves on 60 times a second at most */
 {
     int to = -64 + (LOAD_WORD + 64) * (loading.base + sectors) / loading.total;
     if (to > LOAD_WORD) to = LOAD_WORD;
-    if ((u16)(timer() - loading.last) < FIELD) return;
+    if ((u16)(timer() - loading.last) < SIXTIETH) return;
     loading.last = timer();
     if (loading.x < to) { to -= loading.x; loading.x += to > 40 ? 5 : to > 16 ? 3 : 1; }
     loading_draw();
@@ -2784,7 +2924,7 @@ COLD static u32 load(const char *name, u32 to)      /* tries until it works; ret
     return size;
 }
 
-COLD static void loading_open(const char *list)
+SMALL static void loading_open(const char *list)
 {
     char name[] = "LOAD0.BIN";
     const Tex *cars = (const Tex *)(TEX_MEM + 512 + 320 * 224);
@@ -2801,10 +2941,10 @@ COLD static void loading_open(const char *list)
     loading.last = timer(); loading.on = 1;
 }
 
-COLD static void loading_close(void)                /* over the word and out of sight, then all is as after video_init() */
+SMALL static void loading_close(void)                /* over the word and out of sight, then all is as after video_init() */
 {
     while (loading.x < 328 + 72 * two) {
-        while ((u16)(timer() - loading.last) < FIELD) ;
+        while ((u16)(timer() - loading.last) < SIXTIETH) ;
         loading.last = timer(); loading.x += loading.x < LOAD_WORD ? 7 : 5; loading_draw();
     }
     loading.on = 0;
@@ -2838,7 +2978,7 @@ static void sprites_on(int on) { VDP2(0xF0) = VDP2(0xF2) = VDP2(0xF4) = VDP2(0xF
 
 static FAR struct { int part, t, x, y, view, turned, nodes, done; s16 node[6][2]; } close;      /* x, y: middle of the car on the road */
 
-COLD static void picture_open(const u8 *p)
+SMALL static void picture_open(const u8 *p)
 {
     const u16 *pal = (const u16 *)p;
     int i;
@@ -2856,9 +2996,13 @@ static int second;                                  /* player 2 picks: their dri
 
 static struct { const u16 *from; int first; } evening;      /* the name entry's next colours, from number FIRST on */
 
+/* The menus count in 1/60 s. With 50 fields a second, one more is counted after every fifth: it reads no pads and draws nothing. */
+static int menu_more, menu_fields;
 static u16 menu_press(u16 *old)                     /* one field; buttons that went down */
 {
     u16 pad, now;
+    if (menu_more) { menu_more = 0; return 0; }
+    if (pal && ++menu_fields == 5) { menu_fields = 0; menu_more = 1; }
     while (VDP2(0x04) & 8) ;
     while (!(VDP2(0x04) & 8)) ;
     pad_ask();
@@ -2894,7 +3038,12 @@ static FAR struct { u8 crowd[256]; int step, x, y, old_x, old_y, asked, lists, s
 #define CLOSE_TEX 0x56260                           /* behind the pictures of the ring */
 /* BOARD.BIN, between MENU.BIN and RING.BIN: automatic or manual, two boards that come down behind the car (convert_board.py) */
 #define BOARD_MEM 0x0022B000
-static struct { int on, t, step; } board;           /* step: of the driver, who walks to the board that is chosen; 8 = he is there */
+static struct { int on, t, step, away, posing, manual; } board;     /* step: of the driver, who walks to the board that is chosen; 8 = he is there. away: how far the boards have slid */
+/* POSE.BIN, behind the best times' pictures (STILL_FILE): once the gears are chosen both boards slide aside, and two people stand beside the car (convert_pose.py) */
+#define POSE_MEM (STAGE_MEM + 0x63800)
+#define POSE_TEX (CLOSE_TEX + ((const u32 *)BOARD_MEM)[1])
+#define POSE_TIME 63                                /* fields before the options come */
+#define SLIDE 20                                    /* fields that takes, 8 dots in each, as in the arcade */
 
 SMALL static void ring_open(int to)
 {
@@ -2907,6 +3056,7 @@ SMALL static void ring_open(int to)
     copy32(VDP2_VRAM, (const u8 *)RING(0) + 512, 1024 * 224);
     VDP2(0x28) = 0x001A;                            /* 1024 x 256 */
     copy32(VDP1_VRAM + CLOSE_TEX, (const u8 *)BOARD_MEM + *(const u32 *)BOARD_MEM, ((const u32 *)BOARD_MEM)[1]);
+    copy32(VDP1_VRAM + POSE_TEX, (const u8 *)POSE_MEM + *(const u32 *)POSE_MEM, ((const u32 *)POSE_MEM)[1]);
     ring.step = to * 16; ring.walk = -1; ring.lift = ring.t = ring.lists = ring.asked = ring.since = 0;
 }
 
@@ -2927,16 +3077,22 @@ static void ring_item(const RingItem *r)
     menu_sprite(t, 0x4000, x, y, w, h, r->flags & 1);
 }
 
-/* The driver, for player 2 the other way round. The shirt and cap have two colours, light and dark red or yellow. */
+/* The driver's shirt and cap have two colours, light and dark red (BRIGHT: a little lighter, in BOARD.BIN), or yellow for player 2. */
+SMALL static void dress(u32 at, int bright)
+{
+    volatile u16 *lut = (volatile u16 *)(VDP1_VRAM + at);
+    int i, light = 0x843E + bright, dark = 0x8037 + bright;
+    for (i = 1; i < 15; i++) {
+        if (lut[i] == (second ? light : 0x8B7F)) lut[i] = second ? 0x8B7F : light;
+        if (lut[i] == (second ? dark : 0x825B)) lut[i] = second ? 0x825B : dark;
+    }
+}
+
+/* The driver, for player 2 the other way round */
 SMALL static void ring_driver(int n)
 {
     RingItem r = ((const RingItem *)RING(4))[n];
-    volatile u16 *lut = (volatile u16 *)(VDP1_VRAM + 0x4000 + ((const Tex *)RING(1))[r.pic].lut);
-    int i;
-    for (i = 1; i < 15; i++) {
-        if (lut[i] == (second ? 0x843E : 0x8B7F)) lut[i] = second ? 0x8B7F : 0x843E;
-        if (lut[i] == (second ? 0x8037 : 0x825B)) lut[i] = second ? 0x825B : 0x8037;
-    }
+    dress(0x4000 + ((const Tex *)RING(1))[r.pic].lut, 0);
     if (second) { r.x = 320 - r.x - r.w; r.flags ^= 1; }
     ring_item(&r);
 }
@@ -2944,6 +3100,7 @@ SMALL static void ring_driver(int n)
 /* Every other field, once the last list is drawn: 1 = begin a new one */
 SMALL static int menu_list(void)
 {
+    if (menu_more) return 0;
     ring.since++;
     if (ring.since < 2 || (ring.lists > 1 && !(VDP1(0x10) & 2) && ring.since < 30)) return 0;
     ring.since = 0; ring.asked = 1; ring.lists++;
@@ -2958,21 +3115,25 @@ static void ring_list(const u16 *l)
     for (; n--; l += 5) ring_item((const RingItem *)l);
 }
 
-SMALL static void board_item(int n, int tone, int up)
+SMALL static void board_item(int n, int tone, int x, int up)
 {
     const RingItem *r = (const RingItem *)(BOARD_MEM + 0x600) + n;
-    menu_sprite((const Tex *)(BOARD_MEM + 8) + r->pic + tone, CLOSE_TEX, r->x, r->y - up, r->w, r->h, r->flags);
+    menu_sprite((const Tex *)(BOARD_MEM + 8) + r->pic + tone, CLOSE_TEX, r->x + x, r->y - up, r->w, r->h, r->flags);
 }
 
-SMALL static void board_draw(int gears)
+SMALL static void board_draw(int gears, int who)
 {
-    int up = board.t < 26 ? 208 - 8 * board.t : 0, k = board.t / 2 % 10, i;
+    int up = board.t < 26 ? 208 - 8 * board.t : 0, k = board.t / 2 % 10, x = board.manual ? -8 * board.away : 8 * board.away, i;
     if (k > 5) k = 10 - k;
+    for (i = 0; board.away && i < 2; i++) {         /* behind the boards */
+        const RingItem *r = (const RingItem *)(POSE_MEM + 0x100) + 2 * who + i;
+        menu_sprite((const Tex *)(POSE_MEM + 8) + r->pic, POSE_TEX, r->x + 160 * board.manual, r->y, r->w, r->h, 0);
+    }
     for (i = 0; i < 2; i++) {
-        int lit = i == manual, tone = lit ? k : 6;
-        menu_sprite((const Tex *)(BOARD_MEM + 8) + 5 * i + (lit ? board.t / 4 & 3 : 4), CLOSE_TEX, 8 + 152 * i, 56 - up, 160, 168, 0);
-        board_item(2 * i, tone, up); board_item(2 * i + 1, tone, up);
-        if (i) board_item(2 + gears, tone, up);
+        int lit = i == board.manual, tone = lit ? k : 6;
+        menu_sprite((const Tex *)(BOARD_MEM + 8) + 5 * i + (lit ? board.t / 4 & 3 : 4), CLOSE_TEX, 8 + 152 * i + x, 56 - up, 160, 168, 0);
+        board_item(2 * i, tone, x, up); board_item(2 * i + 1, tone, x, up);
+        if (i) board_item(2 + gears, tone, x, up);
     }
 }
 
@@ -2981,6 +3142,7 @@ SMALL static void ring_step(int to)
 {
     int away = (to * 16 - ring.step + RING_STEPS * 3 / 2) % RING_STEPS - RING_STEPS / 2, i;
     ring.t++; board.t++; if (board.step < 8) board.step++;
+    if (board.posing) { if (board.away < SLIDE) board.away++; } else if (board.away) board.away--;
     if (away && ring.walk < 0) { ring.walk = 0; ring.left = (away < 0) ^ second; }      /* the driver steps aside, */
     else if (away && ring.walk > 34) ring.walk = ring.walk > 46 ? 0 : 46 - ring.walk;
     else if (away && ring.walk == 33) ring.walk = 17;                        /* waits there, */
@@ -2989,18 +3151,20 @@ SMALL static void ring_step(int to)
     if (!(ring.t & 7)) for (i = 0; i < 256; i++) ring.crowd[i] = ((const u8 *)RING(2))[ring.crowd[i]];
     if (!menu_list()) return;
     ring.x = ((const u16 *)RING(9))[ring.step]; ring.y = 0;
-    if (board.on) {                                 /* behind the car, which is the last of the list */
+    if (board.on && !(board.posing && away)) {      /* behind the car, which is the last of the list */
         static const u8 speeds[CARS_ALL] = { 6, 2, 5, 2, 2, 3, 4, 3, 6 };
         const u16 *l = RING_LIST(3, ring.step);
         int n = *l++;
-        for (i = 0; i < n; i++, l += 5) { if (i == n - 1) board_draw(speeds[to]); ring_item((const RingItem *)l); }
-        board_item(board.step < 8 ? (manual ? 9 : 13) + board.step / 2 : 17 + 2 * manual + (board.t >> 3 & 1), 0, 0);
+        for (i = 0; i < n; i++, l += 5) { if (i == n - 1) board_draw(speeds[to], to); ring_item((const RingItem *)l); }
+        i = board.posing ? board.manual ? 22 + (board.t >> 3 & 1) : 21 : board.step < 8 ? (board.manual ? 9 : 13) + board.step / 2 : 17 + 2 * board.manual + (board.t >> 3 & 1);
+        dress(CLOSE_TEX + ((const Tex *)(BOARD_MEM + 8))[((const RingItem *)(BOARD_MEM + 0x600))[i].pic].lut, 1);
+        board_item(i, 0, 0, 0);
         ring.lift = board.t < 29 ? board.t : 29;
     } else {
     ring_list(RING_LIST(3, ring.step));
     ring_driver(ring.walk < 0 ? 98 + (ring.t >> 3 & 1) : ring.walk + (ring.left ? 48 : 0));
     }
-    ring_list(RING_LIST(6, 1 + (ring.t >> 3 & 7)));
+    if (!board.posing) ring_list(RING_LIST(6, 1 + (ring.t >> 3 & 7)));
     ring.lift = 0;
     if (ring.t % 40 < 22 && !board.on) {
         ring_list(RING_LIST(6, 0));
@@ -3142,7 +3306,7 @@ SMALL static void close_walk(int t)
 static void close_pic(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; menu_sprite(t, CLOSE_TEX, x - ring.x, y - ring.y, t->w, t->h, 0); }
 
 /* A picture that stands at x, y */
-COLD static void close_stand(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; close_pic(n, x - (t->w - 1) / 2, y - t->h + 1); }
+SMALL static void close_stand(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; close_pic(n, x - (t->w - 1) / 2, y - t->h + 1); }
 
 static void close_car(int kind)
 {
@@ -3157,9 +3321,9 @@ SMALL static void close_draw(void)
     int n = l[1], i, t = close.t, cars = 0, x, y;
     if (!menu_list()) return;
     close_walk(t);
-    x = close.x; y = close.y;                       /* the view: still at first and at the goal */
+    x = close.x; y = close.y;                       /* the view: still at first, and at the end of the map: past it the other side would show */
     if (t < 42) { x = map_side() ? 640 : 384; y = 244; }
-    if (way_goal && close.nodes == 5 && close.view == 1) { i = map_side() ? 175 : 832; if (map_side() ? x < i : x > i) x = i; }
+    if (close.nodes == 5 && close.view == 1) { i = map_side() ? 175 : close.node[4][0] == 832 && y < close.node[4][1] ? 842 : 832; if (map_side() ? x < i : x > i) x = i; }     /* 842: the top road begins there */
     ring.x = x - 160; ring.y = y - 104;
     for (l += 2; n--; ) {
         int count = l[1], at = t % l[0];
@@ -3211,7 +3375,7 @@ SMALL static void close_open(void)
 #define TITLE_MEM 0x002E2000                        /* TITLE.BIN, behind RING.BIN. TITLE2.BIN lies where the car goes later. */
 #define TITLE_AT ((const u32 *)CAR_MEM)
 typedef struct { u16 from, ticks; s16 x, y, dx, dy; u16 w, h; u8 pic, pad[3]; } Track;
-static struct { int t, sky[2], road[2]; } title;
+static struct { int t, part, sky[2], road[2]; } title;       /* part: fifths of a t, with 25 pictures a second */
 
 SMALL static void title_open(void)
 {
@@ -3284,7 +3448,7 @@ SMALL static void mode_draw(void)
 {
     static const char *const name[] = { "SINGLE PLAYER", "SPLIT SCREEN", "LINK PLAY" };
     int i;
-    mode.t++;
+    mode.t += 1 + (pal && !title.part);
     mode_box(40, 205, 240, 13, 0x1CA5, 0);          /* behind the hint */
     for (i = 0; i < 3; i++) {
         const char *s = name[i];
@@ -3330,14 +3494,15 @@ SMALL static void title_step(int sign)
         }
         if (sign == 2 && k->y > 190) continue;      /* the lines at the bottom make room */
         m = title.t - k->from;
-        if (m >= 0 && m < k->ticks) menu_sprite(p, CLOSE_TEX, k->x + m * k->dx, k->y + m * k->dy, k->w, k->h, 0);
+        if (m >= 0 && m < k->ticks) menu_sprite(p, CLOSE_TEX, k->x + m * k->dx + title.part * k->dx / 5, k->y + m * k->dy + title.part * k->dy / 5, k->w, k->h, 0);
     }
     if (sign == 2) mode_draw();
     cmd_new(0x8000);
     VDP1(0x02) = 3;
     title.sky[1] = title.sky[0]; title.road[1] = title.road[0];         /* sprites reach the screen one list later */
-    title.sky[0] = 864 + 8 * title.t; title.road[0] = 20 * title.t;
-    if (++title.t == TITLE_AT[5]) title.t = 100;    /* behind the best times it goes on */
+    title.sky[0] = 864 + 8 * title.t + title.part * 8 / 5; title.road[0] = 20 * title.t + 4 * title.part;
+    if (pal && ++title.part == 5) { title.part = 0; title.t++; }
+    if (++title.t >= (int)TITLE_AT[5]) title.t = 100;    /* behind the best times it goes on */
 }
 
 static void title_scroll(void)                      /* as blanking begins */
@@ -3405,11 +3570,11 @@ SMALL static void show_best(int mine, int t)         /* mine: the rows that are 
 /* Before a demo race (convert_idle.py, timed in 1/60 s as in the arcade): the best times to three of the goals, then the car */
 #define STILL_AT ((const u32 *)STAGE_MEM)
 #define STILL(n) (STAGE_MEM + STILL_AT[n])
-#define STILL_FILE(n) (STAGE_MEM + 0x10000 + (n) * 0x17800)     /* three courses, one portrait */
+#define STILL_FILE(n) (STAGE_MEM + 0xF800 + (n) * 0x16000)      /* three courses, one portrait. They end where POSE_MEM begins. */
 enum { P_RIBBON = 2, P_COURSE = 3, P_CAR = 13, P_SECOND = 37, P_MINUTE, P_DIGIT, P_LETTER = 49, P_LARGE = 75, P_NINTH = 101 };
 static struct { int first, n, t; } still;           /* t: fields */
 
-COLD static void still_pic(int n, int lut, int x, int y, int turned)
+SMALL static void still_pic(int n, int lut, int x, int y, int turned)
 {
     Tex t = ((const Tex *)STILL(0))[n];
     if (lut >= 0) t.lut = STILL_AT[3] + (lut == 8 ? 2 : lut) * 32;
@@ -3474,7 +3639,7 @@ SMALL static void still_record(void)                /* the picture of one record
     VDP1(0x02) = 3;
 }
 
-COLD static void still_name(void)                  /* the name of the car flies in over its portrait */
+SMALL static void still_name(void)                  /* the name of the car flies in over its portrait */
 {
     const char *s = car_name[demo.by];
     int i;
@@ -3493,7 +3658,7 @@ COLD static void still_name(void)                  /* the name of the car flies 
 static struct { int row, n[3], tune, t; } test;
 SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
 {
-    static const char names[] = "ENGINE, SLOW|ENGINE, FAST|TYRES, BRAKING|TYRES, SLIDING|ROUGH GROUND|GO|CROWD|CHECKPOINT|NEW STAGE|HIT 2, BOUNCE|HIT 1, LIGHT|"
+    static const char names[] = "ENGINE, SLOW|ENGINE, FAST|TYRES, BRAKING|TYRES, SLIDING|ROUGH GROUND|GO|CROWD|CHECKPOINT NEAR|CHECKPOINT|HIT 2, BOUNCE|HIT 1, LIGHT|"
         "HIT 3, HARD|SKID AFTER HIT 3|HIT 4, BIG CRASH|SKID AFTER HIT 4|CABLE CAR|TANKER|TAXI|PICKUP|BLUE CAR|HORN 1|HORN 2|OTHER ENGINE 1|OTHER ENGINE 2|"
         "OTHER ENGINE 3|OTHER ENGINE 4|OTHER ENGINE 5|OTHER ENGINE 6|OTHER ENGINE 7|ENDING 1|ENDING 2|ENDING 3|ENDING 4|ENDING 5|ENDING 6|ENDING 7|JUNGLE|ELEPHANTS|";
     static const char *const kind[] = { "EFFECT", "VOICE", "MUSIC" };
@@ -3540,13 +3705,13 @@ SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
 }
 
 /* The best time for all courses in one drive stands below the menu. */
-COLD static void tour_best(void)
+SMALL static void tour_best(void)
 {
     char b[12];
-    hud_print(7, 20, "                              ");
+    hud_print(7, 22, "                              ");
     if (!tour || !save.tour.ticks) return;
     put_time(b, save.tour.ticks);
-    hud_print(7, 20, "BEST:"); hud_print(13, 20, b); hud_print(23, 20, car_name[save.tour.by % CARS_ALL]);
+    hud_print(7, 22, "BEST:"); hud_print(13, 22, b); hud_print(23, 22, car_name[save.tour.by % CARS_ALL]);
 }
 
 /* The name entry (convert_name.py): a certificate by a road at sunset. Everything is timed as in the arcade, in fields. */
@@ -3556,7 +3721,7 @@ enum { N_SMALL = 32, N_COURSE = 95, N_TIME = 1278, N_TURN = 80, N_REST = 126 }; 
                                                        for the letters to come down, and before it goes dark */
 static FAR struct { int on, loaded, mine, t, by, goal, at, place, held, dir, over; Best *best; char *text; char time[12]; } naming;     /* place: quarters of a letter, at: where it goes; mine: new rows of the table */
 
-COLD static void name_open(int by, int goal, u32 ticks, char *text)
+SMALL static void name_open(int by, int goal, u32 ticks, char *text)
 {
     int i;
     if (!naming.loaded) {
@@ -3594,7 +3759,7 @@ COLD static int name_next(void)
     return 0;
 }
 
-COLD static void name_pic(int n, int lut, int x, int y, int w, int h, int flags)       /* flags: 1 turned round, 2 behind the certificate */
+SMALL static void name_pic(int n, int lut, int x, int y, int w, int h, int flags)       /* flags: 1 turned round, 2 behind the certificate */
 {
     Tex t = ((const Tex *)NAMED(0))[n];
     int had = ncmd;
@@ -3643,7 +3808,7 @@ COLD static void name_draw(void)
 }
 
 /* One field. NOW: buttons that went down, PAD: those held. Returns 1 when it is over. */
-COLD static int name_step(int now, int pad)
+SMALL static int name_step(int now, int pad)
 {
     const s16 *p = (const s16 *)NAMED(8), *pass = (const s16 *)NAMED(7);
     int i, t = ++naming.t, k = (naming.at - 1) & 31;
@@ -3670,20 +3835,28 @@ COLD static int name_step(int now, int pad)
     return 0;
 }
 
+SMALL static void say_car(int n, int gears)          /* its name, and then the line for the gear boards; Virtua Formula has no name line */
+{
+    if (n < 8) { say_line((void *)SAY_MEM, SAY_CARS + n, timer()); if (gears) say_then(SAY_GEARS); }
+    else if (gears) say_line((void *)SAY_MEM, SAY_GEARS, timer());
+    else say_stop();
+}
+
 SMALL static void menu(int songs)
 {
-    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "SOUND TEST", "START THE RACE" };
-    enum { TITLE, MODE, CARS, GEARS, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
+    static const char PICK_CAR[] = "PLAYER 2, PICK A CAR", PICK_GEARS[] = "PLAYER 2, PICK GEARS", NO_TITLE[] = "                    ";
+    static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "PLAYER 1", "PLAYER 2", "SOUND TEST", "START THE RACE" };
+    enum { TITLE, MODE, CARS, GEARS, POSE, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
     static u8 loaded;
-    int calls = 0, welcome = 0, told = 0;           /* welcome: fields until the announcer says it */
+    int calls = 0, lost = 0, welcome = 0, told = 0, talk = 0, leaving = 0;  /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
-    int i, row = 5, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
+    int i, row = 7, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
     video_init();
     set_fade(255);
     music_play(T_NONE);
-    loading_open("|IDLE.BIN|MENU.BIN|BOARD.BIN|RING.BIN|TITLE.BIN|TITLE2.BIN|SAYM.BIN|SAYB.BIN|");
+    loading_open("|IDLE.BIN|MENU.BIN|BOARD.BIN|POSE.BIN|RING.BIN|TITLE.BIN|TITLE2.BIN|SAYM.BIN|SAYB.BIN|");
     load("IDLE.BIN", STAGE_MEM); mode_load();
-    load("MENU.BIN", TEX_MEM); load("BOARD.BIN", BOARD_MEM); load("RING.BIN", RING_MEM); load("TITLE.BIN", TITLE_MEM);
+    load("MENU.BIN", TEX_MEM); load("BOARD.BIN", BOARD_MEM); load("POSE.BIN", POSE_MEM); load("RING.BIN", RING_MEM); load("TITLE.BIN", TITLE_MEM);
     load("TITLE2.BIN", CAR_MEM); load("SAYM.BIN", SAY_MEM); load("SAYB.BIN", SAY_WIDE);
     if (way_new) {
         char name[] = "CLOSE0.BIN";
@@ -3694,8 +3867,8 @@ SMALL static void menu(int songs)
     copy32(VDP1_VRAM + 0x4000, RING(7), RING_AT[8]);
     if (way_new) copy32(VDP1_VRAM + CLOSE_TEX, CLOSE(7), CLOSE_AT[8]);
     if (!loaded) {
-        loaded = 1; save_load(); tour = save.pad & 1; lock30 = save.pad >> 1 & 1;
-        manual = save.manual; easy = save.easy > 2 ? 0 : save.easy; players = save.two > 2 ? 0 : save.two; two = players == 1; chosen = save.by; chosen2 = save.by2;
+        loaded = 1; save_load(); tour = save.pad & 1; lock30 = save.pad >> 1 & 1; swapped[0] = save.pad >> 2 & 1; swapped[1] = save.pad >> 3 & 1;
+        manual = save.manual; manual2 = save.pad >> 7; easy = save.easy > 2 ? 0 : save.easy; players = save.two > 2 ? 0 : save.two; two = players == 1; chosen = save.by; chosen2 = save.by2;
 #ifdef NINTH_TEST                                    /* test: 1 alone, 2 in split screen */
         chosen = 8; chosen2 = 8; players = two = NINTH_TEST > 1; tour = manual = 0;
 #endif
@@ -3715,7 +3888,7 @@ SMALL static void menu(int songs)
     for (;; t++) {
         int want, who_picks;
         if (at == NAMING && !naming.on && !name_next()) { at = TABLE; idle = 0; dim = 190; naming.loaded = 0; kept = save_store(); hud_print(11, 24, kept ? "  TIMES SAVED" : "CANNOT SAVE HERE"); }
-        want = at == ROUTES ? 1 + map_side() : at == RECORDS ? 4 : at == PORTRAIT ? 5 : at == NAMING ? 6 : at <= MODE || at >= TABLE ? 0 : 3; who_picks = at == SECOND ? chosen2 : chosen;
+        want = at == ROUTES ? 1 + map_side() : at == RECORDS ? 4 : at == PORTRAIT ? 5 : at == NAMING ? 6 : at <= MODE || at >= TABLE ? 0 : 3; who_picks = second ? chosen2 : chosen;
         if (want != shown) {
             if (want == 6) ; else if (want == 3) ring_open(who_picks); else if (want == 4) still_course(); else if (want == 5) { picture_open((const u8 *)STILL_FILE(3)); still.t = ring.lists = ring.asked = ring.since = 0; }
             else if (want) menu_picture(want); else { title_open(); if (at == MODE) title.t = 100; }
@@ -3723,14 +3896,15 @@ SMALL static void menu(int songs)
         }
         i = at == NAMING || at == ROUTES ? T_MAP : want != 3 && at != MODE ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
         if (i != playing && songs) music_play(playing = i);
-        board.on = at == GEARS;
-        second = at == SECOND;
+        board.on = at >= GEARS && at != SECOND; board.posing = board.on && at != GEARS; board.manual = second ? manual2 : manual;
         if (want == 3) ring_step(who_picks);
         if (want == 0) title_step(at == TITLE ? 1 : at == MODE ? 2 : 0);
         if (want == 4) still_record();
         if (want == 5) still_name();
         now = menu_press(&old);
-        say_step(timer());
+        talk = say_step(timer());
+        if (now & P_B) leaving = 0;
+        if (leaving) { if (!talk || now & (P_START | P_A | P_C)) break; now = 0; }  /* the race, once the announcer is done; a button cuts him short */
         if (welcome && !--welcome) say_line((void *)SAY_WIDE, SAY_WELCOME, timer());
         if (at == ROUTES && close.part == 4 && !told) { told = 1; say_line((void *)SAY_WIDE, SAY_MEET, timer()); say_then(SAY_SAME); }
         if (want == 3 || want == 0 || at >= NAMING) ring_show(want == 3 || (want && close.part == 2));
@@ -3789,52 +3963,73 @@ SMALL static void menu(int songs)
         } else if (at == SECOND) {
             if (now & P_RIGHT) chosen2 = (chosen2 + 1) % CARS_ALL;
             if (now & P_LEFT) chosen2 = (chosen2 + CARS_ALL - 1) % CARS_ALL;
-            if (now & (P_START | P_A | P_C)) { if (chosen2 < 8) say_line((void *)SAY_MEM, SAY_CARS + chosen2, timer()); while (say_step(timer())) menu_press(&old); break; }
-            if (now & P_B) { at = OPTIONS; dim = 190; hud_print(10, 1, "                    "); }
+            if (now & (P_START | P_A | P_C)) {          /* the driver comes from the other side */
+                at = GEARS; board.t = board.away = 0; board.step = manual2 ? 8 : 0; hud_print(10, 1, PICK_GEARS);
+                say_car(chosen2, 0);
+            }
+            if (now & P_B) { at = OPTIONS; second = 0; dim = 190; hud_print(10, 1, NO_TITLE); }
         } else if (at == CALLING) {
             i = cable_poll(&net.in);
             if (i && net.in.mode == C_CALL) net.heard = 1;
             hud_print(8, 14, net.heard ? "THE OTHER ONE IS THERE  " : t & 32 ? "CALLING THE OTHER ONE   " : "                        ");
             if (net.heard) calls++;
+            if (i) lost = 0; else if (++lost > 60) net.heard = net.in.flags = calls = lost = 0;     /* it went back to its options */
+            if (now & (P_START | P_A | P_C)) { say_stop(); talk = 0; }
+            net.talk = talk != 0;
             if (net.in.dice == net.out.dice) net.out.dice += timer();
             net_tell(C_CALL);
-            if (calls > 60 && (net.in.flags & F_HEARD)) break;
-            if (now & P_B) { cable_close(); clear_rows(6, 20); at = OPTIONS; }
+            if (talk || (net.in.flags & (F_HEARD | F_TALK)) != F_HEARD) { if (calls > 45) calls = 45; }     /* both announcers finish; then 15 fields more, so that the other surely hears of it */
+            else if (calls > 60) break;
+            if (now & P_B) { cable_close(); clear_rows(6, 22); at = OPTIONS; }
         } else if (at == SOUNDS) {
-            if (sound_test(now, songs)) { clear_rows(6, 20); at = OPTIONS; }
+            if (sound_test(now, songs)) { clear_rows(6, 22); at = OPTIONS; }
         } else if (at == CARS) {
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
-            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = 0; board.step = manual ? 0 : 8; welcome = 0; if (chosen < 8) say_line((void *)SAY_MEM, SAY_CARS + chosen, timer()); say_then(SAY_GEARS); }
+            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; say_car(chosen, players != 1); }
             if (now & P_B) { at = MODE; welcome = 0; say_stop(); mode.wait = 4; }
         } else if (at == GEARS) {                   /* as in the arcade: left or right, then the pedal */
-            i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : manual;
-            if (i != manual) { manual = i; board.step = 0; }
-            if (now & (P_START | P_A | P_C)) { at = OPTIONS; dim = 190; row = 5; }
-            if (now & P_B) at = CARS;
+            i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : board.manual;
+            if (i != board.manual) { if (second) manual2 = i; else manual = i; board.step = board.away = 0; }
+            if (now & (P_START | P_A | P_C)) {
+                at = POSE; board.t = 32;
+                if (second) {                       /* two players hear about Sega once, when all is chosen, as in the arcade */
+                    hud_print(10, 1, NO_TITLE);
+                    if (talk) say_then(SAY_GEARS); else say_line((void *)SAY_MEM, SAY_GEARS, timer());
+                }
+            }
+            if (now & P_B) { at = second ? SECOND : CARS; if (second) hud_print(10, 1, PICK_CAR); }
+        } else if (at == POSE) {                    /* nothing in front of it until his cap has jumped three times, and a quarter of a second more; a button skips that */
+            if (now & P_B) { at = GEARS; if (second) { hud_print(10, 1, PICK_GEARS); say_stop(); } }
+            else if (now & (P_START | P_A | P_C) || board.t >= 32 + POSE_TIME) {
+                if (second) leaving = 1; else if (!leaving) { at = OPTIONS; dim = 190; row = 7; }
+            }
         } else {
-            if (now & P_DOWN) row = (row + 1) % 6;
-            if (now & P_UP) row = (row + 5) % 6;
-            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 4 && now & (P_A | P_C) ? 1 : 0;
+            if (now & P_DOWN) row = (row + 1) & 7;
+            if (now & P_UP) row = (row + 7) & 7;
+            if (row == 5 && players != 1) row = now & P_UP ? 4 : 6;        /* player 2 only where there is one */
+            i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 6 && now & (P_A | P_C) ? 1 : 0;
             if (i && row == 0) tour ^= 1;
             if (i && row == 1) easy = (easy + 3 + i) % 3;   /* to the right: easy, medium, arcade */
             if (i && row == 2 && songs) { music = (music + songs + i) % songs; }
             if (i && row == 3) lock30 ^= 1;
+            if (i && (row == 4 || row == 5) && !analog[row - 4].kind) swapped[row - 4] ^= 1;
             if (players == 2) tour = 0;             /* the cable knows only forks */
-            for (i = 0; i < 6; i++) {
-                int y = 6 + 2 * i;
+            for (i = 0; i < 8; i++) {
+                int y = 6 + 2 * i - (i > 5 && players != 1 ? 2 : 0), k = i & 1;
+                if (i == 5 && players != 1) continue;
                 hud_print(5, y, i == row ? ">" : " "); hud_print(7, y, label[i]);
-                if (i < 4) {
+                if (i < 6) {
                     hud_print(16, y, "                        ");
-                    hud_print(16, y, i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy == 1 ? "EASY" : easy ? "MEDIUM" : "ARCADE" : i == 3 ? lock30 || players == 2 ? "30, LOCKED" : "60" : song[music]);
+                    hud_print(16, y, i > 3 ? analog[k].kind == K_3D ? "3D CONTROL PAD" : analog[k].kind ? "ARCADE RACER" : swapped[k] ? "GEARS L, R  SONG Y, Z" : "GEARS Y, Z  SONG L, R" : i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy == 1 ? "EASY" : easy ? "MEDIUM" : "ARCADE" : i == 3 ? lock30 || players == 2 ? pal ? "25, LOCKED" : "30, LOCKED" : pal ? "50" : "60" : song[music]);
                 }
             }
             tour_best();
-            if (row == 4 && now & (P_A | P_C)) { clear_rows(6, 20); at = SOUNDS; test.tune = T_NONE; continue; }
-            if ((now & P_START) || (row == 5 && now & (P_A | P_C))) {
-                if (!players) break;
+            if (row == 6 && now & (P_A | P_C)) { clear_rows(6, 22); at = SOUNDS; test.tune = T_NONE; continue; }
+            if ((now & P_START) || (row == 7 && now & (P_A | P_C))) {
+                if (!players) { if (!talk) break; leaving = 1; at = POSE; dim = 0; clear_rows(6, 22); continue; }
                 if (players == 2) {
-                    clear_rows(6, 20); at = CALLING; calls = 0;
+                    clear_rows(6, 22); at = CALLING; calls = lost = 0;
                     net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;
                     net.out.dice = (net.out.dice + 1) * 1103515245 + (timer() << 8) + t;
                     cable_open();
@@ -3842,14 +4037,14 @@ SMALL static void menu(int songs)
                     hud_print(8, 17, "B: BACK");
                     continue;
                 }
-                at = SECOND; dim = 0;
-                clear_rows(6, 20);
-                hud_print(10, 1, "PLAYER 2, PICK A CAR"); continue;
+                at = SECOND; second = 1; dim = 0;
+                clear_rows(6, 22);
+                hud_print(10, 1, PICK_CAR); continue;
             }
-            if (now & P_B) { at = GEARS; board.t = 26; board.step = 8; dim = 0; clear_rows(6, 20); }
+            if (now & P_B) { at = GEARS; board.t = 26; board.step = 8; dim = 0; clear_rows(6, 22); }
         }
     }
-    save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour | lock30 << 1;
+    save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour | lock30 << 1 | swapped[0] << 2 | swapped[1] << 3 | manual2 << 7;
     save_store();                                   /* the options too, if they changed */
     entry[0].ticks = entry[1].ticks = 0;
     if (at == CALLING) {                            /* the same car twice: the guest takes the next one */
@@ -3860,6 +4055,7 @@ SMALL static void menu(int songs)
     }
     net.alone = linked;
 leave:
+    second = 0;
     say_stop();
     music_play(T_NONE);
 }
@@ -4090,7 +4286,7 @@ static int cost_of(const Cmd *c, const Part *b, int size)
 static int crowded;                                 /* pictures since the chip was late, counting down: with two players the processor has no time to look at every picture */
 static void thin_out(void)
 {
-    const int shows = SHOWS >> two, shows_more = SHOWS_MORE >> two;
+    const int budget = BUDGET / 5 * UNITS, shows = SHOWS >> two, shows_more = SHOWS_MORE >> two;
     static int lean, more;                          /* pictures for which it goes on */
     struct { int kind; Cmd *c; Part near, at; } row[8];     /* the newest of each kind, and the one before it; with two players, of each view */
     int i, k, n = 0, sum = 0, saved = 0, size;
@@ -4099,7 +4295,7 @@ static void thin_out(void)
         sum += 60;
         if ((k = part_of(&cmds[i], &b))) sum += cost_of(&cmds[i], &b, k);
     }
-    if (sum > BUDGET) lean = 90; else if (lean && sum < BUDGET - BUDGET / 8) lean--;
+    if (sum > budget) lean = 90; else if (lean && sum < budget - budget / 8) lean--;
     if (!lean) { more = 0; return; }
     for (i = ncmd - 1; i > 3; i--) {                /* from near to far */
         Cmd *c = &cmds[i], *was;
@@ -4122,7 +4318,7 @@ static void thin_out(void)
         }
         row[k].near = row[k].at; row[k].at = b; row[k].c = c;
     }
-    if (sum - saved > BUDGET) more = 90; else if (more && sum < BUDGET) more--;
+    if (sum - saved > budget) more = 90; else if (more && sum < budget) more--;
 }
 
 /* 60 pictures a second: the newest list and lines go to where nothing is being shown or drawn from. */
@@ -4139,23 +4335,22 @@ COLD static void send_picture(const View *v)
 
 /* Waits until the sprite chip is done, and swaps. If it is done before the blanking, the buffer is cleared for nothing during the blanking.
    If not, there is still time for the swap during most of it, but then the list has to clear the buffer. Returns the fields since *LAST. */
-#define ROOM 380                                    /* of the 519 timer ticks of a blanking */
 COLD static int swap_fast(int drawing, u16 *last)
 {
-    int t, n, clean = 0, ready, blank = 1, was, late = (u16)(timer() - *last) >= FIELD + ROOM;       /* late: the processor was */
+    int t, n, clean = 0, ready, blank = 1, was, late = (u16)(timer() - *last) >= field + room;       /* late: the processor was */
     for (;;) {
         was = blank; blank = VDP2(0x04) & 8;
-        t = (u16)(timer() - *last); n = t / FIELD; t -= n * FIELD;
+        t = (u16)(timer() - *last); for (n = 0; t >= field; n++) t -= field;
         ready = !drawing || VDP1(0x10) & 2 || n > 15;
         if (!blank) {
-            if (ready && !clean && !link.state && t > FIELD / 4 && t < FIELD - 150) { VDP1(0x00) = 8; VDP1(0x02) = 3; clean = 1; }
+            if (ready && !clean && !link.state && t > field / 4 && t < field - 150) { VDP1(0x00) = 8; VDP1(0x02) = 3; clean = 1; }
             continue;
         }
-        if (t > FIELD / 2) n++;                     /* the timer and the fields do not quite agree: */
-        if (!was || t > FIELD / 2) *last += t - (t > FIELD / 2) * FIELD, t = 0;      /* the blanking begins now */
+        if (t > field / 2) n++;                     /* the timer and the fields do not quite agree: */
+        if (!was || t > field / 2) *last += t - (t > field / 2) * field, t = 0;      /* the blanking begins now */
         if (!n) continue;
         if (clean) break;
-        if (ready && t < ROOM) { VDP1(0x02) = 3; break; }
+        if (ready && t < room) { VDP1(0x02) = 3; break; }
     }
     R16(VDP1_VRAM + LIST(list_at) + 32 + 2) = (LIST(list_at) + (clean ? 3 : 2) * 32) >> 3;
     R16(VDP1_VRAM + 2) = LIST(list_at) >> 3; R16(VDP1_VRAM) = 0x5000;
@@ -4244,7 +4439,7 @@ new_stage:
 #endif
     if (!two) stream_textures(0, 1 << 20);
     number_load(); lap_load(); if (go_wait) flag_load(); copy32(VDP1_VRAM + ARROW, arrow_data, 1440 + 96);
-    due = 0; fresh = 1; drawing = 0; fade = 255; fast = !linked && !lock30; slowest = fast ? 1 : 2; COUNT(if (!stage || demo_on) fill32((u32)&pace, 0, sizeof pace)); if (fast) VDP1(0x0A) = 0x5000 | (CLEARED - 1); keep_places(); cur = 0; mix.count = 0; effects_reset(); movers_reset();
+    due = behind = 0; fresh = 1; drawing = 0; fade = 255; fast = !linked && !lock30; slowest = fast ? 1 : 2; COUNT(if (!stage || demo_on) fill32((u32)&pace, 0, sizeof pace)); if (fast) VDP1(0x0A) = 0x5000 | (CLEARED - 1); keep_places(); cur = 0; mix.count = 0; effects_reset(); movers_reset();
 #ifdef GOAL                                         /* test: the colours that the sky has by then */
     find_lead(); for (i = 0; i < 100; i++) { fade_colours(); fade_show(); }
 #endif
@@ -4255,7 +4450,6 @@ new_stage:
         ticker[0].phase = ticker[1].phase = 0;
         if (!demo_on && !go_wait) ticker_start(music);
     }
-    if (stage) sound_play(S_STAGE);
     last_speed = speed; foe.last_speed = foe.speed;
     if (fast) { while (VDP2(0x04) & 8) ; while (!(VDP2(0x04) & 8)) ; }      /* swap_fast() counts from the beginning of a blanking */
     last = timer();
@@ -4264,21 +4458,21 @@ new_stage:
         /* wait for the sprite chip, then swap at the next vertical blank */
         if (fast) { now = last; i = swap_fast(drawing, &now); }
         else {
-            if ((u16)(timer() - last) >= 2 * FIELD) COUNT(pace.cpu++);
+            if ((u16)(timer() - last) >= 2 * field) COUNT(pace.cpu++);
             else {
                 for (i = 0; drawing && !(VDP1(0x10) & 2) && i < 400000; i++) ;
-                if ((u16)(timer() - last) >= 2 * FIELD) COUNT(pace.vdp1++);
+                if ((u16)(timer() - last) >= 2 * field) COUNT(pace.vdp1++);
             }
             for (i = 0; drawing && !(VDP1(0x10) & 2) && i < 400000; i++) ;
-            while ((u16)(timer() - last) < FIELD + FIELD / 4) ;     /* never faster than 30 fps */
+            while ((u16)(timer() - last) < field + field / 4) ;     /* never faster than every other field */
             while (VDP2(0x04) & 8) ;
             VDP1(0x02) = 3;
             while (!(VDP2(0x04) & 8)) ;
             now = timer();
-            i = ((u16)(now - last) + FIELD / 2) / FIELD;
+            i = ((u16)(now - last) + field / 2) / field;
         }
-        due += i; COUNT(pace.fields += i; pace.shown += i < slowest ? i : slowest; if (i > slowest) pace.late[stage] += i - slowest);      /* due: fields that the game is behind, -1: half a step ahead */
-        dbg[0] = ((u16)(now - last) + FIELD / 2) / FIELD;               /* fields per frame */
+        due += i * UNITS; COUNT(pace.fields += i; pace.shown += i < slowest ? i : slowest; if (i > slowest) pace.late[stage] += i - slowest);      /* due: how far the game is behind, in 1/300 s; below 0: ahead */
+        dbg[0] = i;                                 /* fields per frame */
         if (dbg[0] > slowest && tick > 5) dbg[1]++;               /* late frames so far */
         dbg[2] = car_pos >> 15;
         last = now;
@@ -4309,15 +4503,16 @@ new_stage:
         if (drawing) VDP2(0x20) = turn.off ? 0x0005 : 0x0007;       /* layers on from the second frame */
         drawing = 1;
 
-        if (due <= 0) {                             /* no step of the game: the same again, half a step further on */
+        if (due <= 0) {                             /* no step of the game: the same again, a field further on */
             pad_ask();
             if (!go_wait) music_step();
-            fresh = 0; again = 1; pull_was = pull; foe_pull_was = foe.pull; go_was = go_wait;
+            fresh = 0; again = 1; behind = -due;
             cur ^= 1;
-            draw_both(&frame_tab[cur]); send_picture(&frame_tab[cur]);
+            halfway(1); draw_both(&frame_tab[cur]); halfway(0); send_picture(&frame_tab[cur]);
             continue;
         }
-        i = pads_asked; pad = i ? pad_take() : pad_read(); again = 0;
+        if (!pads_asked) pad_ask();
+        pad_take(); pad = pad_race(); again = 0;
         clear_off();
         if (demo_on) {
             u16 now = pad | pads[1];
@@ -4342,14 +4537,14 @@ new_stage:
         if (linked && pad & ~old_pad & P_START && !fade) net.pauses++;
         if ((pad & ~old_pad & P_START && !fade) || (linked && net.pauses & 1)) {
             if (pause_race()) goto from_title;
-            pad = pads[0]; old_pad = old_pad2 = 0xFFFF; last = timer(); due = 1;
+            pad = pad_race(); old_pad = old_pad2 = 0xFFFF; last = timer(); due = STEP / 2;
         }
         if (songs > 0 && !demo_on && ((pad & ~old_pad) & (P_L | P_R))) {       /* another song, at any time */
             music = (music + ((pad & P_R) ? 1 : songs - 1)) % songs; ticker_start(music);
             if (!go_wait) { music_play(song_file(music, stage)); radio_tune(); if (music == RADIO) radio_talk(1); }
         }
         if (!demo_on) old_pad = pad;
-        for (steps = 0; due > 0 && steps < 4; steps++) { keep_places(); game_step(pad); pull_step(); if (two) { trade(); game_step(pads[1]); SLOW2; pull_step(); trade(); players_touch(); find_lead(); } if (link.state != L_STAGE) movers_step(); if (link.state < L_STAGE) effects_step(); due -= 2; }
+        for (steps = 0; due > 0 && steps < 4; steps++) { keep_places(); game_step(pad); pull_step(); if (two) { trade(); game_step(pads[1]); SLOW2; pull_step(); trade(); players_touch(); find_lead(); } if (link.state != L_STAGE) movers_step(); if (link.state < L_STAGE) effects_step(); due -= STEP; }
         if (due > 0) due = 0;
         net_listen(steps);
         for (i = 0; i <= two; i++) {
@@ -4370,6 +4565,12 @@ new_stage:
         }
         if (net.mine && (linked || net.goal)) place = net.goal && (net.goal < net.mine || (net.goal == net.mine && net.guest)) ? 2 : 1;
         find_lead();
+        {   /* the crowd and a call before the line, and CHECKPOINT on it, as in the arcade */
+            static int heard;
+            int d = (lead_pos >> 15) - road_end, n = link.state || d < -96 ? 0 : d < -62 ? 1 : 2;
+            if (n > heard && !demo_on && !finished) sound_play(n > 1 ? S_NEAR : S_CROWD);
+            heard = n;
+        }
         if (!LAST && !link.state && (lead_pos >> 15) >= road_end + 2) {        /* whoever is in front chooses the road */
             s32 x = lead_pos == car_pos ? car_x : foe.car_x;
             int right = x >= 0, depth = course[stage].depth;
@@ -4383,7 +4584,7 @@ new_stage:
             }
             next = TOUR ? course[stage].after : right ? course[stage].right : course[stage].left;
             link_start(right, next);
-            time_left += course[next].extra; extended = 90; sound_play(S_CHECK);
+            time_left += course[next].extra; extended = 90; sound_play(S_CROWD); sound_play(S_CHECK);
         }
 #ifdef HOP                                          /* test: from the beginning of every stage to shortly before its end */
         time_left = 2000;
@@ -4414,18 +4615,19 @@ new_stage:
         wild_step(steps); ticker_step(steps); if (!demo_on) { say_race(); radio_step(steps); lap_step(steps); }
         if (two) { act_half(steps); trade(); act_half(steps); trade(); } else act_frame(steps);
         if (LAST) { party_frame(); if (two) { trade(); party_frame(); trade(); } }
-        sound_step(pad);
-        if (two) { trade(); sound_step(pads[1]); trade(); }
+        sound_step();
+        if (two) { trade(); sound_step(); trade(); }
+        extended = extended > steps ? extended - steps : 0;
         if (!go_wait && fresh) music_step();         /* there was no picture without a step in between */
         fresh = 1;
         if (demo_on) { demo.t += steps; demo_hud(); } else hud_update();
         if (turn.t) turn_step(); else if (link.state < L_STAGE) fade_colours();
         cur ^= 1;
-        if (due < 0) halfway(1); else { pull_was = pull; foe_pull_was = foe.pull; go_was = go_wait; }
-        draw_both(&frame_tab[cur]);
-        if (due < 0) halfway(0);
+        behind = -due;
+        halfway(1); draw_both(&frame_tab[cur]); halfway(0);
         send_picture(&frame_tab[cur]);
         dbg[3] = (u16)(timer() - last);            /* processor time used, of 7000 */
+        if (pal && fast && due + UNITS > 0) pad_ask();      /* the next picture has a step, too: the answer is there by then, and nobody waits 5 ms for it */
 #ifdef MOSTCMD
         { static int most; if (ncmd > most) most = ncmd; dbg[3] = most; }
 #endif
@@ -4444,9 +4646,9 @@ after_race:
 int main(void)
 {
     R8(0xFFFFFE10) = 1; R8(0xFFFFFE16) = 2;         /* free-running timer, clock / 128 */
-    fill32(0x060D8000, 0, 0x8000);                  /* FAR */
+    fill32(0x060D8000, 0, 0x7000);                  /* FAR */
     cd_init();
-    while (!cd_load("1.BIN", (void *)0x060E0000, 0)) ;
+    while (!cd_load("1.BIN", (void *)HIGH_MEM, 0)) ;
     game();
     return 0;
 }
