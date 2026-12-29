@@ -78,7 +78,9 @@ Keep left or right at a fork to choose the road.
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.2, the version this builds, shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
+- Outrunners 1.3, the version this builds, is new: the right speed on 50Hz consoles, analog controllers, gear buttons to choose, the poses at the car selection, and corrections to the view when speeding up, the traffic,
+  the CHECKPOINT call and the grass in Switzerland and Germany. It was tried in Mednafen only, from a disc made on the web page, and not yet on a real Saturn.
+- Outrunners 1.2 shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
 - Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on.
 - Link play has only been tried with two emulators joined together, never with a real cable. There the other player sees the yellow car in place of Virtua Formula.

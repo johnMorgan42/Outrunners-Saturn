@@ -6,11 +6,17 @@ Places such as 0x9DCC are addresses in the arcade's program.
 
 # Outrunners 1.3
 
+- **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 2200 bytes in 0.BIN
+  and 676 in 1.BIN.
+- **Pads at 50 Hz**: when the next picture has a step of the game too, the pads are asked at the end of this one. Before, the program waited 5 ms for them, and split screen lost 6% of its pictures in Kenya. Now none.
+- **Braking with a pedal** locks the wheels only when the car slows by more than 448 a tick, and they grip again below 576 (0xA87A, 0xA9D3). The brake button of a pad always locks them.
+- All of it together was tried in Mednafen: the same race at 50 and 60 Hz, the same movements of a 3D pad at both, a wheel with manual gears, a pad and a wheel in split screen, the finish scenes, and the web page's disc, whose files
+  are those of 1.2 but for 0.BIN, 1.BIN, BOARD.BIN, POSE.BIN, TRACKS.BIN and STAGE09, STAGE16 and STAGE27.BIN.
 - **Grass in Switzerland and Germany**: sand-coloured slabs lay on the grass in both Switzerlands (stages 9 and 27) and in Germany after the first of them (stage 16). Every other strip of
   the road has two rows of colours of its own for the grass (0x1130 and 0x1140 in the arcade's palette memory), and data/arcade.npz still has the opening stage's sand there for these three. In the
   arcade they are green on the way in from either side (logged in MAME), the same as in the other Germany (stage 17). make_ref.py now takes them from there. Only the colours in STAGE09, STAGE16 and STAGE27.BIN change.
   In the other 28 stages the two kinds of strips were compared by program and match. Tested in Mednafen: the three stages, the way from Niagara Falls into Switzerland, and Switzerland in split screen.
-  Not tested: a real Saturn, a disc built on the web page.
+  Not tested: a real Saturn.
 - **50 Hz consoles (PAL)**. 1.2 took every field for 1/60 s, so on a 50 Hz Saturn the driving, the race clock, the lap times and the menus ran at 83% of their speed (measured in Mednafen: 0.832).
   Only the music and the voices were right, because the sound chip has a clock of its own. Bit 0 of the VDP2's TVSTAT says which kind of console it is; video_init() reads it into `pal`.
   - The race counts in 1/300 s now: a field is 5 of them at 60 Hz and 6 at 50 Hz, a step of the game is 10 (`due`, STEP, UNITS). At 50 Hz there are 3 steps for 5 pictures, so each picture is
@@ -22,6 +28,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
   - Tested in Mednafen set to Europe and North America: a race that drives itself gets to the same segment with the same time left after 71.3 s on both, and every stage of a whole race takes as long
     to about 0.1 s where the car does not crash in only one of them. Also split screen, 30 locked, the finish, the map, the name entry, the records, two demo races, the song's speed, and link play between
     one console of 50 Hz and one of 60. The 60 Hz pictures are those of 1.2, but for a single line in 4 of 983, where text or colours change while the line is drawn. Not tested: a real 50 Hz Saturn.
+
 ## 3D Control Pad and Arcade Racer
 
 - **What they send** (Sega's STN-38 and STN-43). Arcade Racer: kind 13h, two bytes of buttons and the wheel, 0 left, 127 middle, 255 right. Its paddles are Up (left) and Down (right), left and right are pressed from 15 degrees on, it
@@ -38,7 +45,8 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Compared by playing the same movements into MAME and Mednafen (blue car, automatic): 44163 in the arcade and 43810 here after 8 seconds, 20622 and 19908 after a long brake, and the same swings from side to side.
   Mednafen's 3dpad.cpp and wheel.cpp were given a list of positions for each picture for this. Tested there: menus, one player, split screen with one of each, manual gears with the paddles, pause, songs.
   Not tested: a real one of either, a wheel or stick with a worn middle (play: 11 of 128 for the stick, 8 for the wheel, which is the arcade's), link play.
-- Room left: 572 bytes in 0.BIN and 584 in 1.BIN. The boot header names the two controllers as well (E and S).
+- The boot header names the two controllers as well (E and S).
+
 ## Driver poses at the car selection
 
 - When automatic or manual is chosen, both boards slide 160 dots aside in 20 fields, as in the arcade, and the two people of the chosen car stand beside it. The man in the red shirt leans on the car with a hand
@@ -55,10 +63,10 @@ Places such as 0x9DCC are addresses in the arcade's program.
   or C once more skips it, and B still goes back. In split screen it is said once, when player 2 has chosen the gears, and the race follows about a second after the pose. The arcade also says it once, after the
   choices, and lets it run until the race comes. In one player it still comes after the car's name; 1.2 cut it there too if the race was started quickly. Virtua Formula has no name line, so its Sega line comes
   at once. Link play is unchanged: the line can still be cut there.
-- The page's list of files and converters (web/jobs.js, web/worker.js) knows POSE.BIN, but web/program is still that of 1.2 and has to be built again for 1.3.
+- The page's list of files and converters (web/jobs.js, web/worker.js) knows POSE.BIN.
 
 Tested in Mednafen: all nine cars with both gearboxes; back from the pose and from the options; split screen with all four mixes of gears, with changing up in the race and going back from every step; after the records between the demos and after a race, whose files lie next to POSE.BIN in memory.
-Where the red-shirted man does not cover them, the sixteen arcade people match MAME's picture to the dot. Not tested: a real Saturn, link play, the disc builder's page.
+Where the red-shirted man does not cover them, the sixteen arcade people match MAME's picture to the dot. Not tested: a real Saturn.
 
 # Outrunners 1.2
 
@@ -367,7 +375,6 @@ whole world. Any button skips it.
   segments before the line and the other call (code 0x53) comes 62 before.
 - Traffic, rivals and animals are placed exactly by spot(). They used to be left out for single pictures when the road point behind them came too close to the view.
 - Up to 32 cars at once (MAXVEH), as in the arcade (0x13840), and 16 in split screen, where 40 made Kenya drop pictures.
-- The main program has 320 bytes left below 0x06018000.
 - Checked in Mednafen only, not on a real Saturn.
 
 ## New since saturn-lap-times

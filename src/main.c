@@ -4622,6 +4622,7 @@ new_stage:
         halfway(1); draw_both(&frame_tab[cur]); halfway(0);
         send_picture(&frame_tab[cur]);
         dbg[3] = (u16)(timer() - last);            /* processor time used, of 7000 */
+        if (pal && fast && due + UNITS > 0) pad_ask();      /* the next picture has a step, too: the answer is there by then, and nobody waits 5 ms for it */
 #ifdef MOSTCMD
         { static int most; if (ncmd > most) most = ncmd; dbg[3] = most; }
 #endif
