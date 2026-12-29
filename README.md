@@ -42,7 +42,7 @@ If a file is not accepted, the builder says what it found in it. Please copy tha
 
 ## Playing
 
-Start or A on the title screen, up and down to choose Single Player, Split Screen or Link Play, then left and right to pick a car and a gearbox. The options after that have the course, the clock (Easy, Medium or Arcade), the song, 60 or 30 pictures a second and a sound test.
+Start or A on the title screen, up and down to choose Single Player, Split Screen or Link Play, then left and right to pick a car and a gearbox (in split screen player 2 does the same after the options). The options after that have the course, the clock (Easy, Medium or Arcade), the song, 60 or 30 pictures a second and a sound test.
 
 | In a race | |
 |---|---|
