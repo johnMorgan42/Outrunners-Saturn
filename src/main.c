@@ -969,6 +969,7 @@ static const u8 *swaying(void)
 SMALL static s32 drive_force(int gas, int brake, int seg)       /* gas: -32 to 127; brake: 0 to 127 or PAD_BRAKE */
 {
     s32 pull = gears->pull[gear][speed >> 8], top = gears->ratio[gear] * 0xFFFF >> 8, a, to;
+    int locked = spin == 2;
     a = net_force(gas == 127 ? pull : gas == -32 ? -pull / 4 : pull * gas / 127, speed, seg);
     if (gas > 0) {
         if (a >= gears->spin && spin < 2) spin = 2;                            /* too much for the tyres */
@@ -978,7 +979,10 @@ SMALL static s32 drive_force(int gas, int brake, int seg)       /* gas: -32 to 1
     } else if (spin == 2) spin = 0;
     if (spin > 2 && --spin == 2) spin = 0;
     if (gas <= 0 && speed > top) a -= (speed - top) / 30;
-    if (brake) { a = brake == PAD_BRAKE ? -900 : a - wheel_brake[CAR_KIND] * brake / 128; if (speed && spin < 2) spin = 2; }     /* locked: they go on slipping when the accelerator takes over (0xA89E) */
+    if (brake) {                                    /* hard: the wheels lock, and go on slipping when the accelerator takes over. A gentle pedal does not (0xA87A, 0xA9D3) */
+        a = brake == PAD_BRAKE ? -900 : a - wheel_brake[CAR_KIND] * brake / 128;
+        if (speed && spin < 2 && a <= (locked ? -576 : -448)) spin = 2;
+    }
     to = speed == 0 && gas > 0 ? gas * 0xFF00 / 127 : (speed << 8) / gears->ratio[gear];
     if (to > 0xFFFF) to = 0xFFFF;
     rpm += (to - rpm) / (gas > 0 ? 3 : 6);
