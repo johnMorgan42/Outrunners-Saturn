@@ -206,7 +206,7 @@ New in OUTRUN40
 - A cloud comes from under any car that gains more than 160 units of speed in a 30th of a second without spinning its wheels (0x7979 sets it, 0x9A19
   draws model 68). It belongs to speeding up, not to turns, and to all eight cars. squat_step(), draw_puff(). Its last picture is off the screen here and left
   out. Split screen has no room for its pictures and shows the wheels' smoke at the same places.
-- The car leans back when it speeds up like that: it rises on the screen by up to 20 lines and the horizon sinks (0x7938). Hard braking does the opposite.
+- The car leans back when it speeds up like that: the horizon sinks (0x7938) and the view stays behind for a moment, so the car gets smaller, 67 dots wide instead of 79 (0xA667). After braking the wheels go on slipping first (0xA89E). Hard braking does the opposite.
 - Smoke in a slide is the arcade's smaller cloud (model 60: the same pictures at three quarters of the size). The arcade shows the tyre of only one side
   for the car of index 6, which goes round bends on two wheels. That is not copied.
 - Every car has its own view: the camera looks down by 232, 240, 272, 272, 272, 256, 400 and 320 of 4096 (0x208018, logged). It was 272 for all.
@@ -304,6 +304,15 @@ Any button goes back to the title. A race with any auto-drive in it does not cou
 
 After a race, finished or not, the map shows the way you took: first close up, with your car driving past the landmarks, then the
 whole world. Any button skips it.
+
+## New in 1.3: car view, CHECKPOINT call and traffic
+- Until 1.2 the car rose at full size when it sped up hard and hid the road ahead. Now it gets smaller, as in the arcade. view_back(), drive_force().
+- The CHECKPOINT call (arcade sound code 0x3f) comes on the line. It used to wait until the next stage was loaded, about 10 seconds later. The crowd starts 96
+  segments before the line and the other call (code 0x53) comes 62 before.
+- Traffic, rivals and animals are placed exactly by spot(). They used to be left out for single pictures when the road point behind them came too close to the view.
+- Up to 32 cars at once (MAXVEH), as in the arcade (0x13840), and 16 in split screen, where 40 made Kenya drop pictures.
+- The main program has 320 bytes left below 0x06018000.
+- Checked in Mednafen only, not on a real Saturn.
 
 ## New since saturn-lap-times
 - While the view flies up to your car before the start, a flag with your number stands on it, in the colour the arcade gives that car (0x33A32), and the big number in
