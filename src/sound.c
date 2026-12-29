@@ -281,7 +281,7 @@ void say_then(int n) { say.next = n; }              /* and that one after it */
 int say_step(u16 now)
 {
     if (!say.on) return 0;
-    say.part += (u16)(now - say.last) * 2497;       /* 8000 Hz against the timer's 209955, in 1/65536 */
+    say.part += (u16)(now - say.last) * (R16(0x25F80004) & 1 ? 2515 : 2497);     /* 8000 Hz against the timer's 209955, or 208496 at 50 Hz, in 1/65536 */
     say.last = now; say.played += say.part >> 16; say.part &= 0xFFFF;
     say_more(800);
     if (say.left <= 0) {

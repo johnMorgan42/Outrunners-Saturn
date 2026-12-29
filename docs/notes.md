@@ -11,6 +11,17 @@ Places such as 0x9DCC are addresses in the arcade's program.
   arcade they are green on the way in from either side (logged in MAME), the same as in the other Germany (stage 17). make_ref.py now takes them from there. Only the colours in STAGE09, STAGE16 and STAGE27.BIN change.
   In the other 28 stages the two kinds of strips were compared by program and match. Tested in Mednafen: the three stages, the way from Niagara Falls into Switzerland, and Switzerland in split screen.
   Not tested: a real Saturn, a disc built on the web page.
+- **50 Hz consoles (PAL)**. 1.2 took every field for 1/60 s, so on a 50 Hz Saturn the driving, the race clock, the lap times and the menus ran at 83% of their speed (measured in Mednafen: 0.832).
+  Only the music and the voices were right, because the sound chip has a clock of its own. Bit 0 of the VDP2's TVSTAT says which kind of console it is; video_init() reads it into `pal`.
+  - The race counts in 1/300 s now: a field is 5 of them at 60 Hz and 6 at 50 Hz, a step of the game is 10 (`due`, STEP, UNITS). At 50 Hz there are 3 steps for 5 pictures, so each picture is
+    another part of the way between two steps: halfway() works with tenths of a step (`behind`), and at 60 Hz that is always 0 or 5, as before.
+  - 30, LOCKED (and link play) is 25 pictures a second at 50 Hz, also drawn between the steps. The options say 50 and 25, LOCKED there.
+  - The menus, the map, the name entry and the records count one more field after every fifth (menu_more). The title's cars, sky and road move by 6/5 of a step for each picture.
+  - swap_fast() has more time: a blanking is 89 lines, not 39. thin_out() allows a fifth more dots. The timer runs at 208496 Hz there, not 209955 (say_step).
+  - The picture keeps its 224 lines, so there is a border above and below it on a 50 Hz television.
+  - Tested in Mednafen set to Europe and North America: a race that drives itself gets to the same segment with the same time left after 71.3 s on both, and every stage of a whole race takes as long
+    to about 0.1 s where the car does not crash in only one of them. Also split screen, 30 locked, the finish, the map, the name entry, the records, two demo races, the song's speed, and link play between
+    one console of 50 Hz and one of 60. The 60 Hz pictures are those of 1.2, but for a single line in 4 of 983, where text or colours change while the line is drawn. Not tested: a real 50 Hz Saturn.
 
 # Outrunners 1.2
 
