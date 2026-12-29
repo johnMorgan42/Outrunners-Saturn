@@ -6,8 +6,13 @@ Places such as 0x9DCC are addresses in the arcade's program.
 
 # Outrunners 1.3
 
-- **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 2200 bytes in 0.BIN
-  and 528 in 1.BIN.
+- **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 1884 bytes in 0.BIN
+  and 516 in 1.BIN.
+- **A, B, C and Start** (new in 1.3.1): Sega's soft reset. pad_take() sees them go down on one pad (reset_asked). In a race, also paused, the title comes next, as with TITLE SCREEN in the
+  pause; anywhere in menu() cd_player() leaves for the console's CD player through the address at 0x0600026C (SYS_EXECDMP). A Saroo's firmware (game_load.c, read_1st) puts its my_cdplayer there
+  when it starts a game, which hooks the CD player so that Start leads to its own menu. It has no documented way straight to that menu. If the address is 0 the console is reset by the SMPC (0x0D).
+  Presses while something loads are not seen. Options changed since the last race are not saved, and a name being entered is lost.
+  Tested in Mednafen with a stand-in for the CD player: title, race, pause, split screen from pad 2, demo race, a drive that had reached San Francisco, and a new race afterwards. A test disc with it works on a real Saturn with a Saroo.
 - **Pads at 50 Hz**: when the next picture has a step of the game too, the pads are asked at the end of this one. Before, the program waited 5 ms for them, and split screen lost 6% of its pictures in Kenya. Now none.
 - **Braking with a pedal** locks the wheels only when the car slows by more than 448 a tick, and they grip again below 576 (0xA87A, 0xA9D3). The brake button of a pad always locks them.
 - All of it together was tried in Mednafen: the same race at 50 and 60 Hz, the same movements of a 3D pad at both, a wheel with manual gears, a pad and a wheel in split screen, the finish scenes, and the web page's disc, whose files

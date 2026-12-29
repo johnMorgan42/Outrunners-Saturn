@@ -326,6 +326,7 @@ void music_hold(void)
     if (at >= songs->song[music].start && at < songs->song[music].end) music_at = at;       /* else it stands still already */
 }
 void music_stop(void) { music_hold(); if (!job.left) cmd(0x11FF, 0xFFFF, 0, 0); }       /* the disc waits where it is */
+void cd_quiet(void) { job.left = 0; select(0x48FC, 0, 0, 0); }                     /* nothing more is read, and what was read is forgotten */
 void music_resume(void)
 {
     if (music < 0) return;

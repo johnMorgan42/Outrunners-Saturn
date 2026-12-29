@@ -18,6 +18,7 @@ int cd_sectors(const char *list);
 void cd_begin(int n, int tex, void *dst);
 int cd_step(void);
 int cd_left(void);
+void cd_quiet(void);
 
 #define SONGS 39                                    /* in files, read ahead; the other pieces of music are tracks */
 int music_init(void);
