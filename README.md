@@ -21,10 +21,10 @@ three games.
 inside your browser. Your files are not uploaded anywhere.
 
 It needs a computer with an up-to-date browser and about 8 GB of memory. If the browser runs out of memory, close other tabs and programs, tick "Use less memory" and build again:
-it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.2.cue` and `Outrunners 1.2.bin`. Unpack them into a folder of their own and
+it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.3.cue` and `Outrunners 1.3.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
-For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.2/Outrunners 1.2.cue`. A Saroo does not look in folders inside it.
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.3/Outrunners 1.3.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 

@@ -19,7 +19,7 @@ if "program" in what:                                       # the port's own pro
             for n, size in pieces.items(): open(f"{d}/gen/{n}.bin", "wb").write(bytes(size))
         build.compile_program(d); nm = next(f"{p}-nm" for p in ("sh-elf", "sh2eb-elf") if shutil.which(f"{p}-nm"))
         at = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run([nm, f"{d}/build/stage.elf"], check=True, capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3}
-        base = {"0.BIN": 0x06004000, "1.BIN": 0x060E0000}
+        base = {"0.BIN": 0x06004000, "1.BIN": 0x060DF000}
         json.dump({f: {n: [at["_" + SYMBOL.get(n, n + "_data")] - base[f], size] for n, size in p.items()} for f, p in SIZES.items()}, open(f"{WEB}/program/places.json", "w"), indent=1)
         for f in SIZES: shutil.copyfile(f"{d}/build/{f}", f"{WEB}/program/{f}")
 

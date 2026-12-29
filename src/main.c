@@ -2731,6 +2731,7 @@ SMALL static void stage_on(void)
 
 /* The announcer's lines (convert_voices.py) */
 #ifndef SAY_MEM
+#define HIGH_MEM 0x060DF000                         /* 1.BIN, as in saturn.ld */
 #define SAY_MEM 0x060EC000                          /* SAYM.BIN or SAYR.BIN, behind 1.BIN */
 #endif
 #define SAY_WIDE 0x06086000                         /* SAYB.BIN, only in the menus */
@@ -2867,14 +2868,14 @@ SMALL static void link_step(void)
     }
 }
 
-COLD static void picture_open(const u8 *p);
+SMALL static void picture_open(const u8 *p);
 static void menu_sprite(const Tex *t, u32 base, int x, int y, int w, int h, int turned);
 /* ------------------------------------------------------------ while the disc is read */
 /* LOADn.BIN (convert_load.py): the portrait of the player's car with its name, and the small cars that drive below it over the word LOADING */
 #define LOAD_TEX 0x4000
 #define LOAD_WORD 256                               /* the middle of the word less half a car: there it is when everything has been read */
 static FAR struct { int on, base, total, x, since; u16 last; Tex ride[2]; } loading;
-COLD static void loading_draw(void)
+SMALL static void loading_draw(void)
 {
     int n, t = loading.x >> 1 & 1;
     if (++loading.since < 2 || (loading.on > 1 && !(VDP1(0x10) & 2) && loading.since < 30)) return;
@@ -2905,7 +2906,7 @@ COLD static u32 load(const char *name, u32 to)      /* tries until it works; ret
     return size;
 }
 
-COLD static void loading_open(const char *list)
+SMALL static void loading_open(const char *list)
 {
     char name[] = "LOAD0.BIN";
     const Tex *cars = (const Tex *)(TEX_MEM + 512 + 320 * 224);
@@ -2922,7 +2923,7 @@ COLD static void loading_open(const char *list)
     loading.last = timer(); loading.on = 1;
 }
 
-COLD static void loading_close(void)                /* over the word and out of sight, then all is as after video_init() */
+SMALL static void loading_close(void)                /* over the word and out of sight, then all is as after video_init() */
 {
     while (loading.x < 328 + 72 * two) {
         while ((u16)(timer() - loading.last) < SIXTIETH) ;
@@ -2959,7 +2960,7 @@ static void sprites_on(int on) { VDP2(0xF0) = VDP2(0xF2) = VDP2(0xF4) = VDP2(0xF
 
 static FAR struct { int part, t, x, y, view, turned, nodes, done; s16 node[6][2]; } close;      /* x, y: middle of the car on the road */
 
-COLD static void picture_open(const u8 *p)
+SMALL static void picture_open(const u8 *p)
 {
     const u16 *pal = (const u16 *)p;
     int i;
@@ -3287,7 +3288,7 @@ SMALL static void close_walk(int t)
 static void close_pic(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; menu_sprite(t, CLOSE_TEX, x - ring.x, y - ring.y, t->w, t->h, 0); }
 
 /* A picture that stands at x, y */
-COLD static void close_stand(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; close_pic(n, x - (t->w - 1) / 2, y - t->h + 1); }
+SMALL static void close_stand(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; close_pic(n, x - (t->w - 1) / 2, y - t->h + 1); }
 
 static void close_car(int kind)
 {
@@ -3555,7 +3556,7 @@ SMALL static void show_best(int mine, int t)         /* mine: the rows that are 
 enum { P_RIBBON = 2, P_COURSE = 3, P_CAR = 13, P_SECOND = 37, P_MINUTE, P_DIGIT, P_LETTER = 49, P_LARGE = 75, P_NINTH = 101 };
 static struct { int first, n, t; } still;           /* t: fields */
 
-COLD static void still_pic(int n, int lut, int x, int y, int turned)
+SMALL static void still_pic(int n, int lut, int x, int y, int turned)
 {
     Tex t = ((const Tex *)STILL(0))[n];
     if (lut >= 0) t.lut = STILL_AT[3] + (lut == 8 ? 2 : lut) * 32;
@@ -3620,7 +3621,7 @@ SMALL static void still_record(void)                /* the picture of one record
     VDP1(0x02) = 3;
 }
 
-COLD static void still_name(void)                  /* the name of the car flies in over its portrait */
+SMALL static void still_name(void)                  /* the name of the car flies in over its portrait */
 {
     const char *s = car_name[demo.by];
     int i;
@@ -3686,7 +3687,7 @@ SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
 }
 
 /* The best time for all courses in one drive stands below the menu. */
-COLD static void tour_best(void)
+SMALL static void tour_best(void)
 {
     char b[12];
     hud_print(7, 20, "                              ");
@@ -3702,7 +3703,7 @@ enum { N_SMALL = 32, N_COURSE = 95, N_TIME = 1278, N_TURN = 80, N_REST = 126 }; 
                                                        for the letters to come down, and before it goes dark */
 static FAR struct { int on, loaded, mine, t, by, goal, at, place, held, dir, over; Best *best; char *text; char time[12]; } naming;     /* place: quarters of a letter, at: where it goes; mine: new rows of the table */
 
-COLD static void name_open(int by, int goal, u32 ticks, char *text)
+SMALL static void name_open(int by, int goal, u32 ticks, char *text)
 {
     int i;
     if (!naming.loaded) {
@@ -3740,7 +3741,7 @@ COLD static int name_next(void)
     return 0;
 }
 
-COLD static void name_pic(int n, int lut, int x, int y, int w, int h, int flags)       /* flags: 1 turned round, 2 behind the certificate */
+SMALL static void name_pic(int n, int lut, int x, int y, int w, int h, int flags)       /* flags: 1 turned round, 2 behind the certificate */
 {
     Tex t = ((const Tex *)NAMED(0))[n];
     int had = ncmd;
@@ -3789,7 +3790,7 @@ COLD static void name_draw(void)
 }
 
 /* One field. NOW: buttons that went down, PAD: those held. Returns 1 when it is over. */
-COLD static int name_step(int now, int pad)
+SMALL static int name_step(int now, int pad)
 {
     const s16 *p = (const s16 *)NAMED(8), *pass = (const s16 *)NAMED(7);
     int i, t = ++naming.t, k = (naming.at - 1) & 31;
@@ -4606,9 +4607,9 @@ after_race:
 int main(void)
 {
     R8(0xFFFFFE10) = 1; R8(0xFFFFFE16) = 2;         /* free-running timer, clock / 128 */
-    fill32(0x060D8000, 0, 0x8000);                  /* FAR */
+    fill32(0x060D8000, 0, 0x7000);                  /* FAR */
     cd_init();
-    while (!cd_load("1.BIN", (void *)0x060E0000, 0)) ;
+    while (!cd_load("1.BIN", (void *)HIGH_MEM, 0)) ;
     game();
     return 0;
 }
