@@ -68,6 +68,7 @@ def steps(g, w):
     for n in ("title", "demo", "idle"): s[n] = ["ref"], py(f"convert_{n}", A, T, gen, ref)
     for n in ("hud", "ticker", "number", "lap", "arrow", "board"): s[n] = ["ref"], py(f"convert_{n}", A, T, ref, gen)
     s["sign"] = [], py("convert_sign", A, T, gen)
+    s["pose"] = ["ref"], py("convert_pose", A, T, ref, gen)
     s["ring"] = ["ref"], py("convert_ring", A, T, ref, gen, V)
     for n in ("map", "close"): s[n] = ["ref"], py(f"convert_{n}", A, T, gen, ref, V)
     s["crew"] = ["ref"], py("crew", V, f"{ref}/menu/name8.npz")
@@ -134,7 +135,7 @@ def compile_program(w, *flags):
     subprocess.run([f"{gcc}-objcopy", "-O", "binary", "-j", ".high", f"{b}/stage.elf", f"{b}/1.BIN"], check=True)
 
 
-FILES = "CAR? PARTY? THROW? DUO? SHOW? PAIR?? MENU BOARD DEMO IDLE NAME LOAD? PORT? COURSE? TITLE TITLE2 RING CLOSE? HUD ENG? SAY? SAYC? SOUND STAGE??".split()
+FILES = "CAR? PARTY? THROW? DUO? SHOW? PAIR?? MENU BOARD POSE DEMO IDLE NAME LOAD? PORT? COURSE? TITLE TITLE2 RING CLOSE? HUD ENG? SAY? SAYC? SOUND STAGE??".split()
 
 
 def make_disc(w, out):

@@ -2894,7 +2894,12 @@ static FAR struct { u8 crowd[256]; int step, x, y, old_x, old_y, asked, lists, s
 #define CLOSE_TEX 0x56260                           /* behind the pictures of the ring */
 /* BOARD.BIN, between MENU.BIN and RING.BIN: automatic or manual, two boards that come down behind the car (convert_board.py) */
 #define BOARD_MEM 0x0022B000
-static struct { int on, t, step; } board;           /* step: of the driver, who walks to the board that is chosen; 8 = he is there */
+static struct { int on, t, step, away, posing; } board;     /* step: of the driver, who walks to the board that is chosen; 8 = he is there. away: how far the boards have slid */
+/* POSE.BIN, behind the best times' pictures (STILL_FILE): once the gears are chosen both boards slide aside, and two people stand beside the car (convert_pose.py) */
+#define POSE_MEM (STAGE_MEM + 0x63800)
+#define POSE_TEX (CLOSE_TEX + ((const u32 *)BOARD_MEM)[1])
+#define POSE_TIME 63                                /* fields before the options come */
+#define SLIDE 20                                    /* fields that takes, 8 dots in each, as in the arcade */
 
 SMALL static void ring_open(int to)
 {
@@ -2907,6 +2912,7 @@ SMALL static void ring_open(int to)
     copy32(VDP2_VRAM, (const u8 *)RING(0) + 512, 1024 * 224);
     VDP2(0x28) = 0x001A;                            /* 1024 x 256 */
     copy32(VDP1_VRAM + CLOSE_TEX, (const u8 *)BOARD_MEM + *(const u32 *)BOARD_MEM, ((const u32 *)BOARD_MEM)[1]);
+    copy32(VDP1_VRAM + POSE_TEX, (const u8 *)POSE_MEM + *(const u32 *)POSE_MEM, ((const u32 *)POSE_MEM)[1]);
     ring.step = to * 16; ring.walk = -1; ring.lift = ring.t = ring.lists = ring.asked = ring.since = 0;
 }
 
@@ -2958,21 +2964,25 @@ static void ring_list(const u16 *l)
     for (; n--; l += 5) ring_item((const RingItem *)l);
 }
 
-SMALL static void board_item(int n, int tone, int up)
+SMALL static void board_item(int n, int tone, int x, int up)
 {
     const RingItem *r = (const RingItem *)(BOARD_MEM + 0x600) + n;
-    menu_sprite((const Tex *)(BOARD_MEM + 8) + r->pic + tone, CLOSE_TEX, r->x, r->y - up, r->w, r->h, r->flags);
+    menu_sprite((const Tex *)(BOARD_MEM + 8) + r->pic + tone, CLOSE_TEX, r->x + x, r->y - up, r->w, r->h, r->flags);
 }
 
-SMALL static void board_draw(int gears)
+SMALL static void board_draw(int gears, int who)
 {
-    int up = board.t < 26 ? 208 - 8 * board.t : 0, k = board.t / 2 % 10, i;
+    int up = board.t < 26 ? 208 - 8 * board.t : 0, k = board.t / 2 % 10, x = manual ? -8 * board.away : 8 * board.away, i;
     if (k > 5) k = 10 - k;
+    for (i = 0; board.away && i < 2; i++) {         /* behind the boards */
+        const RingItem *r = (const RingItem *)(POSE_MEM + 0x100) + 2 * who + i;
+        menu_sprite((const Tex *)(POSE_MEM + 8) + r->pic, POSE_TEX, r->x + 160 * manual, r->y, r->w, r->h, 0);
+    }
     for (i = 0; i < 2; i++) {
         int lit = i == manual, tone = lit ? k : 6;
-        menu_sprite((const Tex *)(BOARD_MEM + 8) + 5 * i + (lit ? board.t / 4 & 3 : 4), CLOSE_TEX, 8 + 152 * i, 56 - up, 160, 168, 0);
-        board_item(2 * i, tone, up); board_item(2 * i + 1, tone, up);
-        if (i) board_item(2 + gears, tone, up);
+        menu_sprite((const Tex *)(BOARD_MEM + 8) + 5 * i + (lit ? board.t / 4 & 3 : 4), CLOSE_TEX, 8 + 152 * i + x, 56 - up, 160, 168, 0);
+        board_item(2 * i, tone, x, up); board_item(2 * i + 1, tone, x, up);
+        if (i) board_item(2 + gears, tone, x, up);
     }
 }
 
@@ -2981,6 +2991,7 @@ SMALL static void ring_step(int to)
 {
     int away = (to * 16 - ring.step + RING_STEPS * 3 / 2) % RING_STEPS - RING_STEPS / 2, i;
     ring.t++; board.t++; if (board.step < 8) board.step++;
+    if (board.posing) { if (board.away < SLIDE) board.away++; } else if (board.away) board.away--;
     if (away && ring.walk < 0) { ring.walk = 0; ring.left = (away < 0) ^ second; }      /* the driver steps aside, */
     else if (away && ring.walk > 34) ring.walk = ring.walk > 46 ? 0 : 46 - ring.walk;
     else if (away && ring.walk == 33) ring.walk = 17;                        /* waits there, */
@@ -2989,18 +3000,18 @@ SMALL static void ring_step(int to)
     if (!(ring.t & 7)) for (i = 0; i < 256; i++) ring.crowd[i] = ((const u8 *)RING(2))[ring.crowd[i]];
     if (!menu_list()) return;
     ring.x = ((const u16 *)RING(9))[ring.step]; ring.y = 0;
-    if (board.on) {                                 /* behind the car, which is the last of the list */
+    if (board.on && !(board.posing && away)) {      /* behind the car, which is the last of the list */
         static const u8 speeds[CARS_ALL] = { 6, 2, 5, 2, 2, 3, 4, 3, 6 };
         const u16 *l = RING_LIST(3, ring.step);
         int n = *l++;
-        for (i = 0; i < n; i++, l += 5) { if (i == n - 1) board_draw(speeds[to]); ring_item((const RingItem *)l); }
-        board_item(board.step < 8 ? (manual ? 9 : 13) + board.step / 2 : 17 + 2 * manual + (board.t >> 3 & 1), 0, 0);
+        for (i = 0; i < n; i++, l += 5) { if (i == n - 1) board_draw(speeds[to], to); ring_item((const RingItem *)l); }
+        board_item(board.posing ? manual ? 22 + (board.t >> 3 & 1) : 21 : board.step < 8 ? (manual ? 9 : 13) + board.step / 2 : 17 + 2 * manual + (board.t >> 3 & 1), 0, 0, 0);
         ring.lift = board.t < 29 ? board.t : 29;
     } else {
     ring_list(RING_LIST(3, ring.step));
     ring_driver(ring.walk < 0 ? 98 + (ring.t >> 3 & 1) : ring.walk + (ring.left ? 48 : 0));
     }
-    ring_list(RING_LIST(6, 1 + (ring.t >> 3 & 7)));
+    if (!board.posing) ring_list(RING_LIST(6, 1 + (ring.t >> 3 & 7)));
     ring.lift = 0;
     if (ring.t % 40 < 22 && !board.on) {
         ring_list(RING_LIST(6, 0));
@@ -3405,7 +3416,7 @@ SMALL static void show_best(int mine, int t)         /* mine: the rows that are 
 /* Before a demo race (convert_idle.py, timed in 1/60 s as in the arcade): the best times to three of the goals, then the car */
 #define STILL_AT ((const u32 *)STAGE_MEM)
 #define STILL(n) (STAGE_MEM + STILL_AT[n])
-#define STILL_FILE(n) (STAGE_MEM + 0x10000 + (n) * 0x17800)     /* three courses, one portrait */
+#define STILL_FILE(n) (STAGE_MEM + 0xF800 + (n) * 0x16000)      /* three courses, one portrait. They end where POSE_MEM begins. */
 enum { P_RIBBON = 2, P_COURSE = 3, P_CAR = 13, P_SECOND = 37, P_MINUTE, P_DIGIT, P_LETTER = 49, P_LARGE = 75, P_NINTH = 101 };
 static struct { int first, n, t; } still;           /* t: fields */
 
@@ -3673,7 +3684,7 @@ COLD static int name_step(int now, int pad)
 SMALL static void menu(int songs)
 {
     static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "SOUND TEST", "START THE RACE" };
-    enum { TITLE, MODE, CARS, GEARS, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
+    enum { TITLE, MODE, CARS, GEARS, POSE, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
     static u8 loaded;
     int calls = 0, welcome = 0, told = 0;           /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
@@ -3681,9 +3692,9 @@ SMALL static void menu(int songs)
     video_init();
     set_fade(255);
     music_play(T_NONE);
-    loading_open("|IDLE.BIN|MENU.BIN|BOARD.BIN|RING.BIN|TITLE.BIN|TITLE2.BIN|SAYM.BIN|SAYB.BIN|");
+    loading_open("|IDLE.BIN|MENU.BIN|BOARD.BIN|POSE.BIN|RING.BIN|TITLE.BIN|TITLE2.BIN|SAYM.BIN|SAYB.BIN|");
     load("IDLE.BIN", STAGE_MEM); mode_load();
-    load("MENU.BIN", TEX_MEM); load("BOARD.BIN", BOARD_MEM); load("RING.BIN", RING_MEM); load("TITLE.BIN", TITLE_MEM);
+    load("MENU.BIN", TEX_MEM); load("BOARD.BIN", BOARD_MEM); load("POSE.BIN", POSE_MEM); load("RING.BIN", RING_MEM); load("TITLE.BIN", TITLE_MEM);
     load("TITLE2.BIN", CAR_MEM); load("SAYM.BIN", SAY_MEM); load("SAYB.BIN", SAY_WIDE);
     if (way_new) {
         char name[] = "CLOSE0.BIN";
@@ -3723,7 +3734,7 @@ SMALL static void menu(int songs)
         }
         i = at == NAMING || at == ROUTES ? T_MAP : want != 3 && at != MODE ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
         if (i != playing && songs) music_play(playing = i);
-        board.on = at == GEARS;
+        board.on = at >= GEARS && at != SECOND; board.posing = board.on && at != GEARS;
         second = at == SECOND;
         if (want == 3) ring_step(who_picks);
         if (want == 0) title_step(at == TITLE ? 1 : at == MODE ? 2 : 0);
@@ -3805,13 +3816,16 @@ SMALL static void menu(int songs)
         } else if (at == CARS) {
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
-            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = 0; board.step = manual ? 0 : 8; welcome = 0; if (chosen < 8) say_line((void *)SAY_MEM, SAY_CARS + chosen, timer()); say_then(SAY_GEARS); }
+            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; if (chosen < 8) say_line((void *)SAY_MEM, SAY_CARS + chosen, timer()); say_then(SAY_GEARS); }
             if (now & P_B) { at = MODE; welcome = 0; say_stop(); mode.wait = 4; }
         } else if (at == GEARS) {                   /* as in the arcade: left or right, then the pedal */
             i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : manual;
-            if (i != manual) { manual = i; board.step = 0; }
-            if (now & (P_START | P_A | P_C)) { at = OPTIONS; dim = 190; row = 5; }
+            if (i != manual) { manual = i; board.step = board.away = 0; }
+            if (now & (P_START | P_A | P_C)) { at = POSE; board.t = 32; }
             if (now & P_B) at = CARS;
+        } else if (at == POSE) {                    /* nothing in front of it until his cap has jumped three times, and a quarter of a second more; a button skips that */
+            if (now & P_B) at = GEARS;
+            else if (now & (P_START | P_A | P_C) || board.t >= 32 + POSE_TIME) { at = OPTIONS; dim = 190; row = 5; }
         } else {
             if (now & P_DOWN) row = (row + 1) % 6;
             if (now & P_UP) row = (row + 5) % 6;

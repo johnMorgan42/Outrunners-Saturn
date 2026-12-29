@@ -4,8 +4,8 @@
 usage: convert_board.py ROM.zip TOOLSDIR REFDIR OUTDIR
 Writes OUTDIR/BOARD.BIN, big endian: u32 where the pixels start, u32 their bytes; pictures {u32 pixels, u32 colours, u16 w, u16 h};
 at 0x600 a list of items as in RING.BIN. Pictures: each board (half size) in 4 states of its border and dark; then 9 pieces of
-lettering in 6 shades that come and go, and dark; then the driver, 6. Items: the 9 pieces (automatic, novice, manual, speed, 2 to 6),
-the driver's 4 steps to the right, 4 back to the left, then standing left 2 and right 2.
+lettering in 6 shades that come and go, and dark; then the driver, 6, and the 3 of the pose he strikes when the choice is made. Items: the 9 pieces (automatic, novice, manual, speed, 2 to 6),
+the driver's 4 steps to the right, 4 back to the left, then standing left 2 and right 2, then his pose left 1 and right 2.
 """
 import struct
 import sys
@@ -38,7 +38,7 @@ for i in (9366, 9369, 9367, 9371, *range(9372, 9377)):
     keys, inv = np.unique(ims[:, solid, :3].swapaxes(0, 1).reshape(solid.sum(), -1), axis=0, return_inverse=True); assert len(keys) < 15
     p = np.zeros(solid.shape, np.uint8); p[solid] = inv.ravel() + 1; p[dark] = 15
     picture(p, [([0] + [five(k[3 * s:3 * s + 3]) for k in keys] + [0x8000] * 15)[:15] + [SHADOW] for s in range(7)])
-for i in (9214, 9215, 9216, 9217, 9225, 9226):
+for i in (9214, 9215, 9216, 9217, 9225, 9226, 9222, 9223, 9224):
     im = np.array(rom.part(0x2034, i, 0x346, PAL)); solid, dark = im[..., 3] == 255, im[..., 3] == 110; p = np.zeros(solid.shape, np.uint8)
     q = Image.fromarray(im[solid][None, :, :3]).quantize(14, Image.Quantize.MEDIANCUT, kmeans=4, dither=Image.Dither.NONE)
     pal = np.array((q.getpalette() + [0] * 42)[:42]).reshape(14, 3); p[solid] = np.array(q)[0] + 1; p[dark] = 15
@@ -53,6 +53,7 @@ SIZE = [(47, 96), (47, 97), (41, 98), (40, 97)]
 items += [item(D + k, 1, 129 + 20 * k, 231 if k == 0 else 233, *SIZE[k]) for k in range(4)]
 items += [item(D + k, 0, 189 - 20 * k, 231 if k == 0 else 233, *SIZE[k]) for k in range(4)]
 items += [item(D + 4 + k, 0, 120, 231, 61, 97) for k in (0, 1)] + [item(D + 4 + k, 1, 199, 231, 61, 97) for k in (0, 1)]
+items += [item(D + 6, 0, 120, 231, 61, 97), item(D + 7, 1, 199, 233, 40, 104), item(D + 8, 1, 199, 233, 40, 106)]
 tex.extend(b"\0" * (-len(tex) % 32))
 head = 8 + len(infos); assert head <= 0x600
 out = b"".join(items); start = 0x600 + len(out) + 3 & ~3
