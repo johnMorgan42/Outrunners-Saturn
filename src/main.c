@@ -384,7 +384,8 @@ static int easy, manual, gear, rpm, spin, time_left, time_up;  /* time in 1/30 s
 #define FLIGHT2 (go_wait + go_was - 2 * (START_WAIT - 80))       /* in half ticks */
 static FAR struct { s32 f, x, y, half, clip; } pt[VIEW_SEGS];
 
-#define MAXVEH 16
+#define MAXVEH 32                                   /* as in the arcade (0x13840): China's cyclists need them */
+#define VEHS (two ? 16 : MAXVEH)                    /* split screen draws them twice, and has no time for more */
 typedef struct { s16 on, seg, frac, type, side, off, speed, brake, wobble, passed; } Vehicle;    /* frac: 128 = 1 segment */
 static FAR Vehicle veh[MAXVEH];
 static int next_spawn;
@@ -731,8 +732,8 @@ static void traffic_step(int seg)
     int i, last = trail_pos >> 15;
     while (link.state != L_STAGE && next_spawn < (int)head->nspawn && spawns[next_spawn].trigger + link.join <= seg + VIEW_SEGS - 3) {
         const Spawn *s = &spawns[next_spawn++];
-        for (i = 0; i < MAXVEH && veh[i].on; i++) ;
-        if (i == MAXVEH) break;
+        for (i = 0; i < VEHS && veh[i].on; i++) ;
+        if (i == VEHS) break;
         veh[i] = (Vehicle){ 1, s->seg + link.join, 0, s->type, s->side, s->off, s->speed, s->brake, 0, 0 };
     }
     for (i = 0; i < MAXVEH; i++) {
@@ -747,7 +748,7 @@ static void traffic_step(int seg)
         if (v->wobble && ++v->wobble == 21) v->wobble = 0;
         if (v->wobble == 15 && vtypes[v->type].snd) sound_play(vtypes[v->type].snd == 0x35 ? S_HORN2 : S_HORN);
         if (v->passed != (v->seg < seg)) { v->passed = v->seg < seg; sound_play(pass_sound(vtypes[v->type].snd)); }
-        if (v->seg < last - 8 || v->seg > seg + 160 || v->seg > road_len - 100) v->on = 0;
+        if (v->seg < last - 8 || v->seg > seg + 120 || v->seg > road_len - 100) v->on = 0;
     }
 }
 
@@ -875,7 +876,7 @@ COLD static s32 drive_force(int gas, int brake, int seg)
     } else if (spin == 2) spin = 0;
     if (spin > 2 && --spin == 2) spin = 0;
     if (!gas && speed > top) a -= (speed - top) / 30;
-    if (brake) a = -900;
+    if (brake) { a = -900; if (speed && spin < 2) spin = 2; }                    /* locked: they go on slipping when the accelerator takes over (0xA89E) */
     to = speed == 0 && gas ? 0xFF00 : (speed << 8) / gears->ratio[gear];
     if (to > 0xFFFF) to = 0xFFFF;
     rpm += (to - rpm) / (gas ? 3 : 6);
@@ -1113,6 +1114,30 @@ static void players_touch(void)
 }
 
 /* ------------------------------------------------------------ drawing */
+/* Where something is on the screen that is AT (128 = 1 segment) along the road and OFF from its middle. Returns its size, 4096: life size,
+   0: too close. Far away it is between road points K and K + 1. Near the view one of them may be out of sight, and the size between them
+   is quite another. */
+static struct { s32 x, y, z, sy, cy, sp, cp; } cam;
+static __attribute__((noinline)) s32 spot(int k, int at, s32 off, s32 *x, s32 *y)
+{
+    const Road *r = &road_data[at >> 7];
+    int a = at & 127;
+    if (pt[k].f && pt[k].f < 0x300 >> two && k + 1 < VIEW_SEGS && pt[k + 1].f) {
+        s32 f = (pt[k].f * (128 - a) + pt[k + 1].f * a) >> 7;
+        *x = 160 + ((pt[k].x * (128 - a) + pt[k + 1].x * a) >> 7) + ((off * f) >> 12); *y = (pt[k].y * (128 - a) + pt[k + 1].y * a) >> 7;
+        return f;
+    }
+    {
+    s32 dx = (r->x << 4) + ((r[1].x - r->x) * a >> 3) - cam.x, dy = (r->y << 4) + ((r[1].y - r->y) * a >> 3) - cam.y, dz = (r->z << 4) + ((r[1].z - r->z) * a >> 3) - cam.z;
+    s32 d = ((s64)dx * cam.sy + (s64)dz * cam.cy) >> 14, z = ((s64)d * cam.cp - (s64)dy * cam.sp) >> 14, f;
+    if (z < 100 << 4) return 0;
+    f = (786432 << (4 - two)) / z;
+    *x = 160 + (((s32)(((s64)dx * cam.cy - (s64)dz * cam.sy) >> 14) * f) >> 16) + ((off * f) >> 12);
+    *y = (222 >> two) - ((s32)(((s64)dy * cam.cp + (s64)d * cam.sp) >> 14) * f >> 16);
+    return f;
+    }
+}
+
 static void draw_sprite(s32 x, s32 y, s32 w, s32 h, s32 clip, int flip, u32 at, const Tex *t)
 {
     Cmd *c;
@@ -1195,14 +1220,13 @@ static void draw_mover(int i, int k)
 {
     const Mover *m = &movers[i];
     const Tex *t;
-    s32 a = mv[i].pos & 127, b = 128 - a, f, x, y, w, h;
+    s32 f, x, y, w, h;
     int n;
     u32 at;
     if (!mv[i].t && !(m->kind & WAITS)) return;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    x = 160 + ((pt[k].x * b + pt[k + 1].x * a) >> 7) + (((m->side * pt[k].half + mv[i].x) * f) >> 12);
-    y = ((pt[k].y * b + pt[k + 1].y * a) >> 7) + ((mv[i].y * f) >> 12);
+    f = spot(k, mv[i].pos, m->side * pt[k].half + mv[i].x, &x, &y);
+    if (!f || f > 0x1200 >> two) return;
+    y += (mv[i].y * f) >> 12;
     mv[i].at = x - 160;
     if (m->kind & PACES) { w = (m->leady * f) >> 12 << (m->dbl & 3); x += mv[i].right ? -w : w; }     /* one part of a figure: the sleigh, the reindeer */
     if (x < -300 || x > 620 || y < -300 || y > 500) return;
@@ -1229,15 +1253,11 @@ static void draw_vehicle(const Vehicle *v, int k)
     const Tex *t;
     Tex lit;
     int row;
-    s32 a = v->frac, b = 128 - a, f, x, y, off, s, w, h;
+    s32 x, y, s, w, h, f = spot(k, (v->seg << 7) + v->frac, veh_x(v), &x, &y);
     int fr, flip;
     u32 at;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    if (f > 0x1800 >> two) return;
-    off = v->side * pt[k].half + v->off;
-    x = ((pt[k].x + ((off * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((off * pt[k + 1].f) >> 12)) * a) >> 7;
-    y = (pt[k].y * b + pt[k + 1].y * a) >> 7;
+    if (!f || f > 0x1800 >> two) return;
+    x -= 160;
     if (ty->count < 32) fr = (beat >> 1) % ty->count;           /* running */
     else {                                          /* seen from the left or right */
         fr = ((s16)((road_data[car_pos >> 15].yaw - road_data[v->seg].yaw) << 4) >> 6) + (x >> 2) + 16 + shake[v->wobble];
@@ -1256,19 +1276,16 @@ static void draw_vehicle(const Vehicle *v, int k)
     draw_sprite(160 + x + ((view->x * s) >> 8) - (w >> 1), y + ((view->y * s) >> 8) - h + 1, w, h, pt[k].clip, flip, at, t);
 }
 
-static void draw_rival(int i, int k)
+COLD static void draw_rival(int i, int k)
 {
     const Rival *r = &rival[i];
     const CarView *cv;
     const Tex *t;
     Tex lit;
-    s32 a = r->pos >> 8 & 127, b = 128 - a, f, x, y, w, h, off;
+    s32 x, y, w, h, off, f = spot(k, r->pos >> 8, r->x, &x, &y);
     int turn, flip;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    if (f > 0x1200 >> two) return;
-    x = ((pt[k].x + ((r->x * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((r->x * pt[k + 1].f) >> 12)) * a) >> 7;
-    y = (pt[k].y * b + pt[k + 1].y * a) >> 7;
+    if (!f || f > 0x1200 >> two) return;
+    x -= 160;
     /* seen from the left or right, or steering */
     turn = ((s16)((road_data[car_pos >> 15].yaw - road_data[r->pos >> 15].yaw) << 4) >> 6) + (x >> 3) - r->turn / 2;
     flip = turn < 0; if (flip) turn = -turn;
@@ -1291,18 +1308,15 @@ static const CarView *sitting(u32 mem, int side, int tex, s32 v)
 }
 
 /* The other player, with the pictures of their own car file. */
-static void draw_foe(int k)
+COLD static void draw_foe(int k)
 {
     const CarView *cv;
     const Tex *t;
     Tex lit;
-    s32 a = foe.car_pos >> 8 & 127, b = 128 - a, f, x, y, w, h, off;
+    s32 x, y, w, h, off, f = spot(k, foe.car_pos >> 8, foe.car_x, &x, &y);
     int turn, flip, n;
-    if (k + 1 >= VIEW_SEGS || !pt[k].f || !pt[k + 1].f) return;
-    f = (pt[k].f * b + pt[k + 1].f * a) >> 7;
-    if (f > 0x900) return;
-    x = ((pt[k].x + ((foe.car_x * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((foe.car_x * pt[k + 1].f) >> 12)) * a) >> 7;
-    y = (pt[k].y * b + pt[k + 1].y * a) >> 7;
+    if (!f || f > 0x900) return;
+    x -= 160;
     turn = ((s16)((road_data[car_pos >> 15].yaw - road_data[foe.car_pos >> 15].yaw) << 4) >> 6) + (x >> 2) - foe.steer / 3;
     flip = turn < 0; if (flip) turn = -turn;
     cv = &foe.normal[turn < 3 ? 4 : turn < 6 ? 3 : turn < 10 ? 2 : turn < 17 ? 1 : 0];
@@ -1749,12 +1763,13 @@ SMALL static void draw_flag(int x, int y, s32 f)    /* the foot of the car, and 
 }
 
 /* Before the start the view flies up to the car from behind: how far it still has to go, measured in the arcade.
-   It is also pulled back, and up, from well before every fork until some way behind it. */
+   It is also pulled back, and up, from well before every fork until some way behind it. And when the car leans back it stays behind,
+   so that the car gets smaller, and comes nearer when it is braked hard (0xA667). */
 #define PULL 36                                     /* ticks */
 static s32 view_back(void)
 {
     int m = FLIGHT2;
-    return m > 0 ? m * 2240 : ((pull + pull_was) * 95 << 8) / PULL;
+    return m > 0 ? m * 2240 : ((pull + pull_was) * 95 << 8) / PULL - squat * 256;
 }
 static s32 view_tilt(void)                          /* and how much steeper it looks down, 4096 to the circle: at first from high above */
 {
@@ -1770,12 +1785,11 @@ COLD static void pull_step(void)                   /* once per tick and player *
     else pull -= pull > 0;
 }
 
-/* The car was drawn as from close by, from command I on: make it as small as it is at road point K. */
-static void draw_shrunk(int i, int k)
+/* The car was drawn as from close by, from command I on: make it as small as it is where it stands. */
+COLD static void draw_shrunk(int i)
 {
-    s32 a = car_pos >> 8 & 127, b = 128 - a, f = ((pt[k].f * b + pt[k + 1].f * a) >> 7) << two, foot = two ? oy + 111 : 223;
-    s32 x0 = 160 + (((pt[k].x + ((car_x * pt[k].f) >> 12)) * b + (pt[k + 1].x + ((car_x * pt[k + 1].f) >> 12)) * a) >> 7);
-    s32 y0 = oy + ((pt[k].y * b + pt[k + 1].y * a) >> 7);
+    s32 x0, y0, f = spot(0, car_pos >> 8, car_x, &x0, &y0) << two, foot = two ? oy + 111 : 222;
+    y0 += oy;
     for (; i < ncmd; i++) {
         Cmd *c = &cmds[i];
         if ((c->ctrl & 15) > 1) continue;
@@ -1857,13 +1871,6 @@ SMALL static void lap_draw(void)
     c->xa = x + 96; c->ya = two ? oy + 34 : 64;
 }
 
-/* Leaning back lifts the car on the screen, with all that belongs to it: from this command on */
-static void lift(int from)
-{
-    int up = -squat * 3 >> (3 + two);
-    if (!finished) for (; from < ncmd; from++) if ((cmds[from].ctrl & 15) < 4) { cmds[from].ya -= up; cmds[from].yc -= up; }
-}
-
 /* 1st or 2nd at the bottom left of each half. When the lead changes it comes twice as large, three times, and then shrinks (0.2 s apart,
    as recorded in the arcade). Its pictures come with every PAIRnn.BIN. */
 #define PLACES 1600
@@ -1899,8 +1906,11 @@ static void draw_frame(View *v)
     s32 cx = lerp(r[0].x << 4, r[1].x << 4, q) + ((car_x * COS(yaw)) >> 10) - (s32)(((s64)sy * cp * 192) >> 24);
     s32 cz = lerp(r[0].z << 4, r[1].z << 4, q) - ((car_x * SIN(yaw)) >> 10) - (s32)(((s64)cy * cp * 192) >> 24);
     s32 cyy = lerp(r[0].y << 4, r[1].y << 4, q) + ((192 * sp) >> 10);
+    cam.x = cx; cam.y = cyy; cam.z = cz; cam.sy = sy; cam.cy = cy; cam.sp = sp; cam.cp = cp;
     int first = seg - 2 < 0 ? 0 : seg - 2, py = 0, px = 0, pw = 0, have = 0, bottom = vh, near = -1, far = -1;
     const int far_segs = two ? 72 : VIEW_SEGS;      /* what is farther is less than a point high on half a screen */
+    const Vehicle *there[MAXVEH];
+    int cars = 0;
     int own_act = act.on == A_CRASH || (act.on == A_GESTURE && !crash.on && act.done >= throw->first);
 
     tab += oy;
@@ -1913,10 +1923,11 @@ static void draw_frame(View *v)
         s32 d = ((s64)dx * sy + (s64)dz * cy) >> 14, x = ((s64)dx * cy - (s64)dz * sy) >> 14;
         s32 z = ((s64)d * cp - (s64)dy * sp) >> 14, Y = ((s64)dy * cp + (s64)d * sp) >> 14;
         s32 f, sx, scy, sw;
+        pt[k].half = p->half; pt[k].clip = vh - 1;
         if (z < 100 << 4) { pt[k].f = 0; continue; }
         f = (786432 << (4 - two)) / z;                      /* 4096 = life size, at the car */
         sx = ((s64)x * f) >> 12; scy = ((222 >> two) << 4) - (s32)(((s64)Y * f) >> 12); sw = (p->half * f) >> 5;
-        pt[k].f = f; pt[k].x = sx >> 4; pt[k].y = scy >> 4; pt[k].half = p->half;
+        pt[k].f = f; pt[k].x = sx >> 4; pt[k].y = scy >> 4;
         if (have && scy < py) {
             int y0 = (py + 15) >> 4, y1 = (scy + 15) >> 4, l, kind = segset[first + k - 1], m;
             if (near < 0) near = far = kind;        /* like the arcade, the nearest road decides for the whole view */
@@ -1968,20 +1979,19 @@ static void draw_frame(View *v)
     if (!who) { clear_off(); list_begin(); }
     if (stage == 26) draw_lights();
     if (!swap_now && link.state != L_STAGE && (!turn.t || turn.done)) draw_marks(vyaw16 >> 6, v->bg_y, top);     /* they belong to the first background */
+    for (i = 0; i < MAXVEH; i++) if (veh[i].on) there[cars++] = &veh[i];
     for (k = far_segs - 1; k >= 0; k--) {
         int s = first + k, j;
-        if (pt[k].f == 0 || pt[k].f > 0x1200 >> two) continue;
-        if (link.state >= L_STAGE || two || s < (int)head->nseg)     /* the old stage's list ends there, while its pictures wait */
+        if (pt[k].f && pt[k].f <= 0x1200 >> two && (link.state >= L_STAGE || two || s < (int)head->nseg))    /* the old stage's list ends there, while its pictures wait */
             for (j = obj_index[s + 1] - 1; j >= obj_index[s]; j--) if (HERE(        /* of two in one place the first is in front: the lights on a tree */&obj_data[j])) draw_object(&obj_data[j], k);
         for (j = 0; j < nmovers; j++) if (mv[j].t >= 0 && mv[j].pos >> 7 == s) draw_mover(j, k);
-        for (j = 0; j < MAXVEH; j++) if (veh[j].on && veh[j].seg == s) draw_vehicle(&veh[j], k);
+        for (j = 0; j < cars; j++) if (there[j]->seg == s) draw_vehicle(there[j], k);
         if (!finished || seg < road_end + 330) for (j = 0; j < RIVALS; j++) if (cars_shown && rival[j].pos >> 15 == s) draw_rival(j, k);
         if (two && foe.car_pos >> 15 == s) draw_foe(k);
         if (eye != car_pos && s == car_pos >> 15) {     /* some of the traffic is in front of it */
             i = ncmd;
             if (own_act) draw_act(); else draw_car(0, 0, 3);
-            lift(i);
-            draw_shrunk(i, k);
+            draw_shrunk(i);
         }
     }
     clear_off();
@@ -1990,12 +2000,10 @@ static void draw_frame(View *v)
         c->pmod = 0x0088; c->colr = (CAR_VRAM + party->to + party->first) >> 3; c->srca = (CAR_VRAM + party->to + party->first + 32) >> 3;
         c->size = 36 << 8 | 46; c->xa = 16; c->ya = 99;
     }
-    i = ncmd;
-    if (eye != car_pos) { draw_arrow(); i = ncmd; }
+    if (eye != car_pos) draw_arrow();
     else if (own_act) draw_act();
     else if ((step = parked())) draw_figures(party, step, party_done, 0);
     else draw_car(0, 0, 3);
-    lift(i);
     draw_sign();
     lap_draw(); draw_sign_word();
     if (two) draw_place();
@@ -2605,7 +2613,6 @@ SMALL static void stage_on(void)
     stage_road(); find_lead();
     net.back = 0; state_time = foe.state_time = 0;
     mix.first = mix.count = mix.key = 0; effects_reset();
-    sound_play(S_STAGE);
 }
 
 /* The announcer's lines (convert_voices.py) */
@@ -3493,7 +3500,7 @@ COLD static void still_name(void)                  /* the name of the car flies 
 static struct { int row, n[3], tune, t; } test;
 SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
 {
-    static const char names[] = "ENGINE, SLOW|ENGINE, FAST|TYRES, BRAKING|TYRES, SLIDING|ROUGH GROUND|GO|CROWD|CHECKPOINT|NEW STAGE|HIT 2, BOUNCE|HIT 1, LIGHT|"
+    static const char names[] = "ENGINE, SLOW|ENGINE, FAST|TYRES, BRAKING|TYRES, SLIDING|ROUGH GROUND|GO|CROWD|CHECKPOINT NEAR|CHECKPOINT|HIT 2, BOUNCE|HIT 1, LIGHT|"
         "HIT 3, HARD|SKID AFTER HIT 3|HIT 4, BIG CRASH|SKID AFTER HIT 4|CABLE CAR|TANKER|TAXI|PICKUP|BLUE CAR|HORN 1|HORN 2|OTHER ENGINE 1|OTHER ENGINE 2|"
         "OTHER ENGINE 3|OTHER ENGINE 4|OTHER ENGINE 5|OTHER ENGINE 6|OTHER ENGINE 7|ENDING 1|ENDING 2|ENDING 3|ENDING 4|ENDING 5|ENDING 6|ENDING 7|JUNGLE|ELEPHANTS|";
     static const char *const kind[] = { "EFFECT", "VOICE", "MUSIC" };
@@ -4255,7 +4262,6 @@ new_stage:
         ticker[0].phase = ticker[1].phase = 0;
         if (!demo_on && !go_wait) ticker_start(music);
     }
-    if (stage) sound_play(S_STAGE);
     last_speed = speed; foe.last_speed = foe.speed;
     if (fast) { while (VDP2(0x04) & 8) ; while (!(VDP2(0x04) & 8)) ; }      /* swap_fast() counts from the beginning of a blanking */
     last = timer();
@@ -4370,6 +4376,12 @@ new_stage:
         }
         if (net.mine && (linked || net.goal)) place = net.goal && (net.goal < net.mine || (net.goal == net.mine && net.guest)) ? 2 : 1;
         find_lead();
+        {   /* the crowd and a call before the line, and CHECKPOINT on it, as in the arcade */
+            static int heard;
+            int d = (lead_pos >> 15) - road_end, n = link.state || d < -96 ? 0 : d < -62 ? 1 : 2;
+            if (n > heard && !demo_on && !finished) sound_play(n > 1 ? S_NEAR : S_CROWD);
+            heard = n;
+        }
         if (!LAST && !link.state && (lead_pos >> 15) >= road_end + 2) {        /* whoever is in front chooses the road */
             s32 x = lead_pos == car_pos ? car_x : foe.car_x;
             int right = x >= 0, depth = course[stage].depth;
@@ -4383,7 +4395,7 @@ new_stage:
             }
             next = TOUR ? course[stage].after : right ? course[stage].right : course[stage].left;
             link_start(right, next);
-            time_left += course[next].extra; extended = 90; sound_play(S_CHECK);
+            time_left += course[next].extra; extended = 90; sound_play(S_CROWD); sound_play(S_CHECK);
         }
 #ifdef HOP                                          /* test: from the beginning of every stage to shortly before its end */
         time_left = 2000;
