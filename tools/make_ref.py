@@ -13,6 +13,9 @@ FORKS = [(24, 108), (75, 108), (121, 129), (167, 150), (213, 171)]         # tho
 CHECKPOINT = {197: (9632, -20, -11), 203: (9625, -19, -11), 193: (9626, -20, -11), 196: (9631, -21, -3), 194: (9628, -20, -11),
               201: (9630, -20, -11), 195: (9629, -19, -11)}                # field: picture of the turning sign, its place from a fork (y, x)
 FINISH, GLOBE = 9633, 9326
+# Beside every other strip of the road the grass has two rows of colours of its own (0x1130, 0x1140). In both Switzerlands and in Germany after the first,
+# arcade.npz still has the sand of the opening stage there. In the running game they are the same green as in the other Germany.
+GRASS, SANDY, GREEN = slice(0x1130, 0x1150), (9, 16, 27), 17
 
 
 def recolour_back(v):
@@ -63,6 +66,7 @@ def board(first, turn):
 def make(zip_path, out):
     os.makedirs(f"{out}/map", exist_ok=True); os.makedirs(f"{out}/menu", exist_ok=True)
     prog, gfx = load(zip_path)[:2]; made = from_rom.rebuild(prog, np.load(f"{DATA}/arcade.npz")); files = {}
+    for stage in SANDY: made[f"pal{stage}"][GRASS] = made[f"pal{GREEN}"][GRASS]
     for name, a in made.items():
         if name.startswith("pal"): np.concatenate([a, recolour_back(a)]).astype("<u2").tofile(f"{out}/{name}.bin")
         elif name.startswith("vram"): a.astype("<u2").tofile(f"{out}/{name}.bin")

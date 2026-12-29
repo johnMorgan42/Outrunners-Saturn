@@ -4,6 +4,14 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Outrunners 1.3
+
+- **Grass in Switzerland and Germany**: sand-coloured slabs lay on the grass in both Switzerlands (stages 9 and 27) and in Germany after the first of them (stage 16). Every other strip of
+  the road has two rows of colours of its own for the grass (0x1130 and 0x1140 in the arcade's palette memory), and data/arcade.npz still has the opening stage's sand there for these three. In the
+  arcade they are green on the way in from either side (logged in MAME), the same as in the other Germany (stage 17). make_ref.py now takes them from there. Only the colours in STAGE09, STAGE16 and STAGE27.BIN change.
+  In the other 28 stages the two kinds of strips were compared by program and match. Tested in Mednafen: the three stages, the way from Niagara Falls into Switzerland, and Switzerland in split screen.
+  Not tested: a real Saturn, a disc built on the web page.
+
 # Outrunners 1.2
 
 The 60 pictures a second and OUTRUN48's billboards (both below) in one program.
