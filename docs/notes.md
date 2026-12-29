@@ -37,6 +37,22 @@ Places such as 0x9DCC are addresses in the arcade's program.
   Mednafen's 3dpad.cpp and wheel.cpp were given a list of positions for each picture for this. Tested there: menus, one player, split screen with one of each, manual gears with the paddles, pause, songs.
   Not tested: a real one of either, a wheel or stick with a worn middle (play: 11 of 128 for the stick, 8 for the wheel, which is the arcade's), link play.
 - Room left: 572 bytes in 0.BIN and 584 in 1.BIN. The boot header names the two controllers as well (E and S).
+## Driver poses at the car selection
+
+- When automatic or manual is chosen, both boards slide 160 dots aside in 20 fields, as in the arcade, and the two people of the chosen car stand beside it. The man in the red shirt leans on the car with a hand
+  on his hip (automatic), or holds his cheeks while his cap jumps off his head, a new picture every 8 fields (manual). Recorded from the arcade for all eight cars and both gearboxes.
+- Nothing covers it for 63 fields, a little over a second: the slide, three jumps of the cap, and a quarter of a second more (POSE_TIME in src/main.c). Then the options come over it, and the scene stays behind them.
+  Start, A or C skips the wait and B goes back to the boards. The lettering at the top goes away, as in the arcade. The arcade's WAITING FOR CHALLENGERS is left out.
+- POSE.BIN is new (convert_pose.py): two pictures for each car, the arcade's own in their own colours. BOARD.BIN has the three new pictures of the man.
+- Virtua Formula has a driver with his helmet under his arm and a mechanic with a checked flag. The arcade has nobody for this car, so they are modelled in poses.py, in the colours the two have on the name entry's
+  certificate.
+- Memory: POSE.BIN lies at STAGE_MEM + 0x63800, right behind the best times' pictures (STILL_FILE, moved closer together) and up to SAYB.BIN. It is 42516 bytes, and 43008 is all there is.
+- Player 2 has the gear boards and the pose too, after picking a car, with the second pad and in the yellow shirt; then the race loads. Until now player 2 got player 1's gears. In the arcade each player chooses as
+  well, on a screen of their own. In a race `gear` says it for each car: 0 is automatic. The choice is kept in bit 7 of save.pad, which older discs leave alone.
+- The page's list of files and converters (web/jobs.js, web/worker.js) knows POSE.BIN, but web/program is still that of 1.2 and has to be built again for 1.3.
+
+Tested in Mednafen: all nine cars with both gearboxes; back from the pose and from the options; split screen with all four mixes of gears, with changing up in the race and going back from every step; after the records between the demos and after a race, whose files lie next to POSE.BIN in memory.
+Where the red-shirted man does not cover them, the sixteen arcade people match MAME's picture to the dot. Not tested: a real Saturn, link play, the disc builder's page.
 
 # Outrunners 1.2
 
@@ -602,7 +618,7 @@ whole world. Any button skips it.
   also still in the car.
 - In split screen the hair has two pictures instead of four. The big fire in Bad Boy's winning scene is blocky.
 - Sound effects with no high notes are stored at 4 to 11 kHz to make room for those of the finish.
-- The car selection has no countdown, and the chosen board does not slide aside.
+- The car selection has no countdown.
 - For Road Monster some of the largest tumbling pictures are stored at half size.
 - Rivals use three pictures each. Braking and coasting are approximate.
   When the crowd, checkpoint and stage sounds play is my reading of a recorded race. Not every stage has

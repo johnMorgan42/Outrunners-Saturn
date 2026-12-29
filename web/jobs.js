@@ -20,7 +20,7 @@ export const JOBS = [
   { name: "the title", weight: 6, run: ["convert_title A T GEN REF"], out: "TITLE.BIN TITLE2.BIN" },
   { name: "the demo", weight: 4, run: ["convert_demo A T GEN REF"], out: "DEMO.BIN" },
   { name: "the portraits", weight: 10, run: ["convert_idle A T GEN REF", "convert_load GEN", "convert_lap A T REF GEN", "portrait V GEN", "small V GEN"], out: "IDLE.BIN PORT?.BIN COURSE?.BIN LOAD?.BIN lap.bin" },
-  { name: "the signs", weight: 6, run: ["hud", "ticker", "number", "arrow", "board"].map(n => `convert_${n} A T REF GEN`).concat("convert_sign A T GEN"), out: "HUD.BIN BOARD.BIN ticker.bin number.bin flag.bin arrow.bin sign.bin" },
+  { name: "the signs", weight: 6, run: ["hud", "ticker", "number", "arrow", "board", "pose"].map(n => `convert_${n} A T REF GEN`).concat("convert_sign A T GEN"), out: "HUD.BIN BOARD.BIN POSE.BIN ticker.bin number.bin flag.bin arrow.bin sign.bin" },
   { name: "the car selection", weight: 5, run: ["convert_ring A T REF GEN V"], out: "RING.BIN" },
   { name: "the world map", weight: 14, run: ["convert_map A T GEN REF V", "convert_close A T GEN REF V"], out: "MENU.BIN CLOSE?.BIN" },
   { name: "the name entry", weight: 6, run: ["crew V REF/menu/name8.npz", "convert_name A T GEN REF"], out: "NAME.BIN" },

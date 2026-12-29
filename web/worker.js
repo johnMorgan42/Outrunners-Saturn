@@ -2,8 +2,8 @@
 importScripts("pyodide/pyodide.js");
 let py, runner, chips, remarks;
 const PYTHON = {
-  "": ["build"], convert: ["convert", "boot", "crew", "engine", "formula", "jingle", "ninth", "pack", "pit", "portrait", "small",
-    ..."arrow board car close demo formula hud idle lap load map mega music name number party radio ring show sign songs sound ticker title tunes two voices".split(" ").map(n => "convert_" + n)],
+  "": ["build"], convert: ["convert", "boot", "crew", "engine", "formula", "jingle", "ninth", "pack", "pit", "portrait", "poses", "small",
+    ..."arrow board car close demo formula hud idle lap load map mega music name number party pose radio ring show sign songs sound ticker title tunes two voices".split(" ").map(n => "convert_" + n)],
   tools: ["extract_orunners", "from_rom", "games", "make_ref", "render_world", "versions"], record: ["record", "record_mega"],
 };
 const bytes = async url => { const r = await fetch(url); if (!r.ok) throw Error(`${url} could not be loaded (${r.status})`); return new Uint8Array(await r.arrayBuffer()); };
