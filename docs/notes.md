@@ -13,7 +13,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - **Quieter than the arcade on purpose**: about 3 dB below the song, as before, and about as loud as it when two sound together. At the arcade's level it hides Dream Flying.
 - SOUND.BIN has to be made again, or the program would take the old recording for the new kind: its loop field is where it goes round from.
 
-# A flicker near checkpoints, seen on a real Saturn (for 1.5; the fix has not run on one yet)
+# A flicker near checkpoints, seen on a real Saturn (for 1.5; gone on that Saturn with Test 2)
 
 - **What a film of 1.3 shows** (Japanese Saturn, one player, San Francisco to Ocean Bridge): dark dots in regular rows across the whole width, about 20 lines high, just above the middle, in one picture or two, right before the old
   background fades. Emulators do not show it.
