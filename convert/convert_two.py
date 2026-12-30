@@ -2,7 +2,7 @@
 """Pictures for split screen, where everything is drawn at half scale and both players may be anywhere on the road.
 
 usage: convert_two.py orunners.zip TOOLSDIR GENDIR [cars | STAGE ...]        (after convert_car.py and convert.py)
-Writes GENDIR/DUO0.BIN to DUO7.BIN: a car file without rivals, all pictures at half size with 15 colours.
+Writes GENDIR/DUO0.BIN to DUO7.BIN: a car file without rivals, all pictures at half size with 15 colours, and HALF0.BIN to HALF7.BIN (hills.py).
 Writes GENDIR/PAIRnn.BIN: {u32 count, u32 where the pictures start, u32 their bytes}, the picture list of the stage
 (as in STAGEnn.BIN), then all its pictures, small enough to stay in VDP1 memory for the whole stage.
 """
@@ -13,6 +13,7 @@ from PIL import Image
 GEN, STAGES = sys.argv[3], [int(a) for a in sys.argv[4:] if a != "cars"] or range(31)
 sys.argv[3] = GEN
 import convert_car as C
+import hills
 import convert_party as P
 from convert_party import shrink15
 
@@ -41,42 +42,32 @@ def car(kind):
     table = rom.u32(0x804A + 4 * kind); rows = [table + 8 + 16 * i for i in range(32)]
     anims = sorted({rom.u16(r) for r in rows}); seqs = [C.frames(m) for m in anims]
     order = [f[0] for f in normal] + sorted({f[0] for s in seqs for f in s} - {f[0] for f in normal})
-    order = list(dict.fromkeys(order + C.swung(kind, normal)))
-    crewed = {f[0] for f in normal} | set(C.swung(kind, normal)) | {f[0] for r in rows if rom.s16(r + 10) == 0 for f in seqs[anims.index(rom.u16(r))]}
-    tex, info = bytearray(), []; sitting, seats = {}, []
+    crewed = {f[0] for r in rows if rom.s16(r + 10) == 0 for f in seqs[anims.index(rom.u16(r))]} - {f[0] for f in normal}
 
-    def seated(tex):                        # the two in the car for each side it turns to, frame and moment, right after the first five pictures, which all stay at the finish
-        for flip in (0, 1):
-            for n, f in enumerate(normal):
-                wide, (_, _, w, h) = C.pixels(f[0], word).shape[1], info[n]; w &= 0xFFF; x0 = -f[2] if flip else f[2]
-                left = int((x0 - w) / 2) + (w - wide // 2 if flip else 0); foot = int((f[3] - 1 - 2 * h) / 2) + h + 1
-                for anim in (1, 3):
-                    for v, x, y in C.crew(kind, (f[0], flip, x0, f[3]), anim):
-                        gap = 1 + f[3] - y - v.shape[0]; r = x - (x0 - wide // 2)
-                        v = np.pad(v, ((0, gap & 1), (r & 1, 0)), constant_values=-1); v = shrink15(v); key = v.tobytes()
-                        if key not in sitting:
-                            p, pal = C.reduce15(v); tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); tex.extend(C.be16(pal))
-                            sitting[key] = len(tex), la, p.shape[1], p.shape[0]; tex.extend((p[:, ::2] << 4 | p[:, 1::2]).astype(np.uint8).tobytes())
-                        seats.append((key, left + (r - (r & 1)) // 2, foot - (gap - (gap & 1)) // 2 - v.shape[0]))
+    def whole(f):                           # wheels and brake lights: four colour tables
+        p, pal = reduce_looks(np.stack([shrink15(C.pixels(f[0], C.palette_word(kind, k))) for k in range(4)], -1))
+        return C.be16(pal) + (p[:, ::2] << 4 | p[:, 1::2]).astype(np.uint8).tobytes(), p.shape[1], p.shape[0]
 
-    for i in order:
-        if len(info) < 5: p, pal = reduce_looks(np.stack([shrink15(C.pixels(i, C.palette_word(kind, k))) for k in range(4)], -1))   # wheels and brake lights
-        else: p, pal = C.reduce15(shrink15(C.with_crew(kind, i, C.pixels(i, word)) if i in crewed else C.pixels(i, word)))
-        if len(info) == 5: seated(tex)
+    def rider(v, flip, f, x, y):
+        wide = C.pixels(f[0], word).shape[1]; h, w = (n + 1 >> 1 for n in C.pixels(f[0], word).shape); w += -w % 8; x0 = -f[2] if flip else f[2]
+        left = int((x0 - w) / 2) + (w - wide // 2 if flip else 0); foot = int((f[3] - 1 - 2 * h) / 2) + h + 1
+        gap = 1 + f[3] - y - v.shape[0]; r = x - (x0 - wide // 2)
+        v = shrink15(np.pad(v, ((0, gap & 1), (r & 1, 0)), constant_values=-1)); p, pal = C.reduce15(v)
+        return C.be16(pal) + (p[:, ::2] << 4 | p[:, 1::2]).astype(np.uint8).tobytes(), p.shape[1], p.shape[0], left + (r - (r & 1)) // 2, foot - (gap - (gap & 1)) // 2 - v.shape[0]
+
+    # The pictures of driving are in HALFn.BIN (hills.py). Here is room for four: the one in its own half and the next, and the same for the other player's half.
+    slot = hills.pack(C, kind, f"HALF{kind}", whole, rider, (1, 3), 1, hills.DUO_ROOM - 0x2800)
+    tex, info = bytearray(4 * slot), [(0, 0, 8, 1)] * 5
+    for i in order[5:]:
+        p, pal = C.reduce15(shrink15(C.with_crew(kind, i, C.pixels(i, word)) if i in crewed else C.pixels(i, word)))
         tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); tex.extend(C.be16(pal))
         info.append((len(tex), la, p.shape[1] | 0x1000, p.shape[0])); tex.extend((p[:, ::2] << 4 | p[:, 1::2]).astype(np.uint8).tobytes())
-    head = {k: len(info) + n for n, k in enumerate(sitting)}; info += sitting.values()
-    crews = b""                             # smoke behind the left wheel, then where each wheel is, as in convert_car.py, then the two in the car
+    crews = b""                             # smoke behind the left wheel
     for n in range(5):
         i, _, x, y = C.frames(58)[n]; v = shrink15(C.pixels(i, 0x1860, 0x34)); p, pal = C.reduce15(v)
         tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); tex.extend(C.be16(pal))
         crews += struct.pack(">BBbb", len(info), 0, (x - (C.rom_width(i) - 1) // 2) // 2, (y + 1) // 2 - v.shape[0] + 1)
         info.append((len(tex), la, p.shape[1], p.shape[0])); tex.extend((p[:, ::2] << 4 | p[:, 1::2]).astype(np.uint8).tobytes())
-    for flip in (0, 1):
-        for f in normal:
-            at = rom.u32(C.CREW_AT + 4 * kind) + 16 * (f[0] - rom.u16(0x9DCC + 2 * kind) // 3 + 52 * flip) + 8
-            crews += struct.pack(">4b", *(rom.s16(at + 2 * k) // 2 for k in range(4)))
-    crews += b"".join(struct.pack(">BBbb", head[k], 0, x, y) for k, x, y in seats)
     # The crew thrown out in a big crash, then their gesture, in the format of THROWn.BIN but with the pictures among those of the car
     tex.extend(b"\0" * (-len(tex) % 32)); to, made = len(tex), {}
     crash = [[i if i[0] == P.CAR else P.halved(i, made) for i in l] for _, l in P.crash_scene(kind)]
@@ -99,13 +90,14 @@ def car(kind):
     sections = [b"".join(struct.pack(">IIHH", *t) for t in info), b"".join(step(f) for f in normal),
                 C.be16([len(s) for s in seqs]) + b"\0" * (32 - 2 * len(seqs)),
                 b"".join(b"".join(step(f) for f in s).ljust(160, b"\0") for s in seqs),
-                b"".join(struct.pack(">6h", anims.index(rom.u16(r)), *(rom.s16(r + k) for k in (4, 6, 10, 14)), 0) for r in rows) + C.sway(kind, order, normal),
+                b"".join(struct.pack(">6h", anims.index(rom.u16(r)), *(rom.s16(r + k) for k in (4, 6, 10, 14)), 0) for r in rows) + C.sway(kind),
                 C.be16(np.zeros(256, int)), C.gears(kind), b"", thrown, crews, bytes(tex)]
     pos, head, body = 4 * 12, [len(tex)], b""
     for s in sections:
         body += b"\0" * (-(pos + len(body)) % 32); head.append(pos + len(body)); body += s
     data = struct.pack(">12I", *head) + body
     open(f"{GEN}/DUO{kind}.BIN", "wb").write(data.ljust(2048, b"\0"))
+    size, = struct.unpack(">I", open(f"{GEN}/HALF{kind}.BIN", "rb").read(4)); left = hills.DUO_ROOM - pos - len(body) + len(tex) - max((size + 2047 & ~2047), size + slot); print("left behind the car", left); assert left >= 0
     return len(tex), len(data)
 
 

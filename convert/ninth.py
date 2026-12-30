@@ -31,18 +31,18 @@ def install(C, cartridge):
 
     extra = {}
     def few(limit):
-        """The six upright pictures share 175 sets of four colours: mixed colours at the edges go to the nearest of the common ones"""
+        """All upright pictures share 175 sets of four colours (convert_car.shared()): mixed colours at the edges go to the nearest of the common ones"""
         split = lambda c: np.stack([c & 31, c >> 5 & 31, c >> 10 & 31], -1)
-        for n in range(6):
+        for n in range(48):
             for k in range(4): pose(n, k)
+        c, n = np.unique(np.concatenate([drawn[p, k][0].ravel() for p in range(48) for k in range(4)]), return_counts=True); c, n = c[c >= 0], n[c >= 0]
         for many in range(120, 10, -6):
-            c, n = np.unique(np.concatenate([drawn[p, k][0].ravel() for p in range(6) for k in range(4)]), return_counts=True); c, n = c[c >= 0], n[c >= 0]
             keep = [int(n.argmax())]; far = lambda: ((split(c)[:, None] - split(c[keep])[None]) ** 2).sum(-1)
             while len(keep) < min(many, len(c)): keep.append(int((far().min(1) * np.sqrt(n)).argmax()))
-            to = dict(zip(c.tolist(), c[keep][far().argmin(1)].tolist())); to.update({-1: -1, -2: -2}); new = {}
-            for p in range(6):
-                for k in range(4): v, x, y = drawn[p, k]; new[p, k] = np.vectorize(to.get)(v), x, y
-            sets = {t for p in range(6) for t in map(tuple, np.stack([new[p, k][0] for k in range(4)], -1).reshape(-1, 4).tolist())}
+            to = np.arange(32770); to[c] = c[keep][far().argmin(1)]; to[-1], to[-2] = -1, -2; new = {}
+            for p in range(48):
+                for k in range(4): v, x, y = drawn[p, k]; new[p, k] = to[v], x, y
+            sets = {t for p in range(48) for t in map(tuple, np.stack([new[p, k][0] for k in range(4)], -1).reshape(-1, 4).tolist())}
             if len(sets) < limit: drawn.update(new); print("colours", many, "sets", len(sets)); return
         raise ValueError("too many colours")
 
@@ -54,31 +54,37 @@ def install(C, cartridge):
         over[0x34138 + 4 * m] = put((rom.b[u32(0x34138 + 4 * like):][:4] if like is not None else b"\2\0\0\0") + struct.pack(f"<{len(parts) + 2}I", *parts, 0xFFFFFFFF, 0))
         return m
 
+    def sunk(n):                                        # how much lower on the screen than the arcade's cars it would stand, seen from higher up
+        foot = lambda n: next(y for i, _, _, y in C.frames(u16(0x926C + 2 * LIKE) + (n >> 3)) if i == base + (min(n & 7, 4) | n & 56))
+        return pose(n)[2] - pose(n & 7)[2] - foot(n) + foot(n & 7) if n < 48 else 0
+
     def mine(m, new):                                   # a model of the yellow car with these pictures
         out = []
         for i, flip, x, y in C.frames(m):
-            _, x, y = pose(i - base); out.append((SPRITES + i - base, flip, -x if flip else x, y))
+            _, x, y = pose(i - base); out.append((SPRITES + i - base, flip, -x if flip else x, y - sunk(i - base)))
         return model(new, out, m)
 
     def table(at, size, value): over[at + size * KIND] = value
-    few(172)
-    normal = u16(0x926C + 2 * LIKE); table(0x926C, 2, mine(normal, MODELS)); table(0x9DCC, 2, 3 * SPRITES)
+    few(700)
+    normal = u16(0x926C + 2 * LIKE); table(0x926C, 2, MODELS)
+    for h in range(12): mine(normal + h, MODELS + h)    # from six heights: driving, and swinging at the start (hills.py)
+    table(0x9DCC, 2, 3 * SPRITES)
     table(0x9510, 2, LOOKS)
     for k in range(4): over[0x32BA4 + 4 * (LOOKS + k)] = put(struct.pack("<H", k))
     # crashes
     old = u32(0x804A + 4 * LIKE); rows = bytearray(rom.b[old:old + 8 + 16 * 32]); new = {}
     for i in range(32):
-        m, = struct.unpack_from("<H", rows, 8 + 16 * i); new.setdefault(m, MODELS + 1 + len(new)); struct.pack_into("<H", rows, 8 + 16 * i, new[m])
+        m, = struct.unpack_from("<H", rows, 8 + 16 * i); new.setdefault(m, MODELS + 12 + len(new)); struct.pack_into("<H", rows, 8 + 16 * i, new[m])
     for m, k in new.items(): mine(m, k)
     table(0x804A, 4, put(rows))
     # places in the car: two for people, then the left and right rear wheel on the road
     seats = b""
     for flip in (0, 1):
         for n in range(52):
-            turn = formula.turn_of(n); tilt = formula.TILT + (6 * (n >> 3) if n < 48 else 0); _, px, py = pose(n); at = []
+            turn = formula.turn_of(n); tilt = formula.tilt_of(n); _, px, py = pose(n); at = []; py -= sunk(n)
             for x in (-820, 820):
                 q = np.array((-x if not flip else x, 60, 1330.)) @ turn.T @ formula.about(0, -tilt).T; q[2] += formula.FAR
-                at.append((formula.FOCUS * q[0] / q[2] * (-1 if flip else 1), -formula.FOCUS * q[1] / q[2] - formula.FOOT))
+                at.append((formula.FOCUS * q[0] / q[2] * (-1 if flip else 1), -formula.FOCUS * q[1] / q[2] - formula.FOOT - sunk(n)))
             at.sort(); px = -px if flip else px
             seats += struct.pack("<8h", 1, -24 + py, 0, -24 + py, *(int(round(c)) for p in at for c in (p[0] - 0 * px, p[1])))
     table(C.CREW_AT, 4, put(seats))

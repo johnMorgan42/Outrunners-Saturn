@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Convert the player's car: normal frames, spins and tumbles, and the arcade's crash table.
 
-usage: convert_car.py orunners.zip TOOLSDIR OUTDIR
-Writes OUTDIR/CAR0.BIN to CAR7.BIN, one for each car to drive, with the seven others as rivals. Run it before
+usage: convert_car.py orunners.zip TOOLSDIR OUTDIR [CAR ...]
+Writes OUTDIR/CAR0.BIN to CAR7.BIN, one for each car to drive, with the seven others as rivals, and HILLn.BIN and MATEn.BIN (hills.py). Run it before
 convert.py, which needs to know how much VDP1 memory the largest takes.
 """
 import struct, sys
@@ -10,9 +10,10 @@ sys.path.insert(0, sys.argv[2])
 import numpy as np
 from PIL import Image
 import render_world as W
+import hills
 
 rom, OUT = W.Rom(sys.argv[1]), sys.argv[3]
-RIVAL_BYTES, CREW_BYTES, LIMIT, FULL = 52000, 21000, 169000, 168992         # memory for the seven others, for the two in the car, and for everything
+RIVAL_BYTES, SMOKE_BYTES, LIMIT, FULL = 57000, 5000, 169000, 168992         # memory for the seven others, for smoke, and for everything
 PAL, SHADOW = rom.palette(0), 0x07FE
 be16 = lambda a: np.asarray(a).astype(">u2").tobytes()
 palette_word = lambda kind, look=0: rom.u16(rom.u32(0x32BA4 + 4 * (rom.u16(0x9510 + 2 * kind) + look)))      # look: 1 = wheels turned, 2 = brake lights
@@ -129,21 +130,38 @@ def reduce_lit(v, lit):
     return p, *tables
 
 
-def sway(kind, order, normal):
+def sway(kind):
     """How the car swings from side to side when it is off with spinning wheels, as recorded in the arcade for each car (data/sway.json):
-    60 times {picture, turned over (bit 7), where its foot is}, each for two thirtieths of a second; 255 ends it."""
+    60 times {pose from 0 hard turn to 4 straight, or 5 to 7 still harder ones (hills.py), turned over (bit 7), where its foot is}, each for two thirtieths of a second; 255 ends it."""
     out = b""
-    for step, over, x in SWAY[str(kind)]: out += struct.pack(">Bb", order.index(normal[4][0] + step) | over << 7, x)
+    for step, over, x in SWAY[str(kind)]: out += struct.pack(">Bb", (4 - step if step < 5 else step) | over << 7, x)
     return out.ljust(120, b"\xff")
 
 
-def swung(kind, normal):
-    """The pictures of a harder turn than the five that driving needs, for that"""
-    return [normal[4][0] + k for k in range(6, 1 + max([s[0] for s in SWAY[str(kind)]], default=0))]
+def hills_rider(v, flip, f, x, y):
+    """One of the two in the car, for hills.pack()"""
+    p, pal = reduce15(v := np.pad(v, ((0, 0), (0, -v.shape[1] % 8)), constant_values=-1))
+    return be16(pal) + (p[:, ::2] << 4 | p[:, 1::2]).tobytes(), p.shape[1], p.shape[0], x, y
+
+
+def shared(kind, sprites):
+    """The wheels turn and the brake lights go on by changing colours: one number for each set of four colours, 175 at most for all pictures. Returns the
+    numbers and the four tables."""
+    c, n = np.unique(np.concatenate([(q := quads(kind, i))[q[..., 0] >= 0] for i in sprites]), axis=0, return_counts=True)
+    split = lambda t: np.stack([t & 31, t >> 5 & 31, t >> 10 & 31], -1).reshape(len(t), -1).astype(int)
+    if len(c) < 176: near = np.arange(len(c)); keep = near
+    else: keep = np.sort(np.argsort(-n, kind="stable")[:175]); near = ((split(c)[:, None] - split(c[keep])[None]) ** 2).sum(-1).argmin(1)     # rare ones: the nearest of the others
+    lut = {tuple(t): k + 1 for t, k in zip(c.tolist(), near.tolist())}; lut.update({(-1,) * 4: 0, (-2,) * 4: 0xFE}); cram = np.zeros((4, 176), int); cram[:, 1:1 + len(keep)] = c[keep].T
+    return lut, cram
+
+
+def quads(kind, i, seated=False):
+    look = lambda k: with_crew(kind, i, pixels(i, palette_word(kind, k))) if seated else pixels(i, palette_word(kind, k))
+    return np.stack([look(k) for k in range(4)], -1)
 
 
 def convert(kind, margin=0, rivals=None):
-    """One car file; kind is the player's car, of the arcade's eight, or 8 after ninth.install()."""
+    """One car file; kind is the player's car, of the arcade's eight, or 8 after ninth.install(). And HILLn.BIN, see hills.py."""
     word, rivals = palette_word(kind), [k for k in range(8) if k != kind] if rivals is None else rivals
     normal = frames(rom.u16(0x926C + 2 * kind))[:5]                # hard turn ... straight
     table = rom.u32(0x804A + 4 * kind)
@@ -152,71 +170,53 @@ def convert(kind, margin=0, rivals=None):
     seqs = [frames(m) for m in anims]
     calm = {f[0] for r in rows if rom.s16(r + 10) == 0 for f in seqs[anims.index(rom.u16(r))]} - {f[0] for f in normal}    # spins: they stay in
     look = lambda i: with_crew(kind, i, pixels(i, word)) if i in calm else pixels(i, word)
-    more = swung(kind, normal); calm |= set(more)
-    order = [f[0] for f in normal] + sorted({f[0] for s in seqs for f in s} - {f[0] for f in normal} - set(more))
-    assert not more or order[5] == normal[4][0] + 5
+    order = [f[0] for f in normal] + sorted({f[0] for s in seqs for f in s} - {f[0] for f in normal})
+    assert order[5] == normal[4][0] + 5
     tumbling = {f[0] for r in rows if rom.s16(r + 10) for f in seqs[anims.index(rom.u16(r))]}
-    order[6:] = more + sorted(order[6:], key=lambda i: i not in tumbling)              # pictures only for spins come last
-    full = [look(i) for i in order[:6]]               # upright frames keep all their colours
-    # The wheels turn and the brake lights go on by changing colours: one number for each set of four colours
-    quads = [np.stack([with_crew(kind, i, pixels(i, palette_word(kind, k))) if i in calm else pixels(i, palette_word(kind, k)) for k in range(4)], -1) for i in order[:6]]
-    cols = np.unique(np.concatenate([q[v >= 0] for q, v in zip(quads, full)]), axis=0)
-    assert len(cols) < 176
-    lut = {tuple(c): i + 1 for i, c in enumerate(cols.tolist())}; lut.update({(-1,) * 4: 0, (-2,) * 4: 0xFE})
+    order[6:] = sorted(order[6:], key=lambda i: i not in tumbling)                     # pictures only for spins come last
+    turned = quads(kind, order[5], order[5] in calm)            # this one keeps all its colours, like those of driving
+    lut, cram = shared(kind, [f[0] for f in hills.poses(sys.modules[__name__], kind)] + [order[5]])
+    paint = lambda q: bytes(lut[t] if t in lut else 1 + ((colours - np.array([[c & 31, c >> 5 & 31, c >> 10 & 31] for c in t]).ravel()) ** 2).sum(1).argmin() for t in map(tuple, q.reshape(-1, 4).tolist()))
+    colours = np.stack([cram[:, 1:] & 31, cram[:, 1:] >> 5 & 31, cram[:, 1:] >> 10 & 31], -1).transpose(1, 0, 2).reshape(175, -1)
+    # The pictures of driving are in HILLn.BIN. Here is room for two of them, the one on the screen and the next.
+    slot = hills.pack(sys.modules[__name__], kind, f"HILL{kind}", lambda f: (paint(q := quads(kind, f[0])), q.shape[1], q.shape[0]), hills_rider, range(4), 0, hills.CAR_END - 0x2000)
     # Big cars would take too much memory: their largest tumbling pictures are kept at half size and drawn twice as large
     # (bit 12 of the width).
     small, cost = set(), {i: look(i).size // 2 for i in order[6:]}
-    extra = sum(v.size + 32 for v in full) + sum(z + 48 for z in cost.values()) + RIVAL_BYTES + CREW_BYTES - LIMIT + margin
+    extra = 2 * slot + turned.size // 4 + sum(z + 48 for z in cost.values()) + RIVAL_BYTES + SMOKE_BYTES - LIMIT + margin
     for i in sorted(cost, key=lambda i: -cost[i]):
-        if extra > 0 and i not in more: small.add(i); extra -= cost[i] * 3 // 4
-    tex, info = bytearray(), [None] * (len(order) + 3 * len(rivals))
-    spins = [n for n, i in enumerate(order) if n > 5 and i not in tumbling and i not in more]
+        if extra > 0: small.add(i); extra -= cost[i] * 3 // 4
+    tex, info = bytearray(2 * slot), [(0, 0xFFFFFFFF, 8, 1)] * 5 + [None] * (len(order) - 5 + 3 * len(rivals))
+    spins = [n for n, i in enumerate(order) if n > 5 and i not in tumbling]
 
     def car_picture(n):
         i = order[n]
         tex.extend(b"\0" * (-len(tex) % 32))
-        if n < 6:
-            v = full[n]
-            info[n] = (len(tex), 0xFFFFFFFF, v.shape[1], v.shape[0]); tex.extend(bytes(lut[tuple(c)] for c in quads[n].reshape(-1, 4).tolist()))
+        if n == 5: info[n] = (len(tex), 0xFFFFFFFF, turned.shape[1], turned.shape[0]); tex.extend(paint(turned))
         else:
             p, pal = reduce15(look(i)); la = len(tex); tex.extend(be16(pal))
             if i in small: p = p[::-2, ::2][::-1]; p = np.pad(p, ((0, 0), (0, -p.shape[1] % 8)))
             info[n] = (len(tex), la, p.shape[1] | (0x1000 if i in small else 0), p.shape[0]); tex.extend((p[:, ::2] << 4 | p[:, 1::2]).tobytes())
-    # Then the seven others: straight, turning, turning hard. The last of these and the spins are put together, because the crew
-    # thrown out of the car take their place for a moment (convert_party.py).
-    for n in range(len(order)):
+    # Then the seven others, as on a level road: straight, turning, turning hard. The last of these and the spins are put together, because
+    # the crew thrown out of the car take their place for a moment (convert_party.py).
+    for n in range(5, len(order)):
         if n not in spins: car_picture(n)
     views = [None] * (3 * len(rivals)); place = 0
     for turn, view in enumerate((4, 2, 0)):
         if turn == 2: tex.extend(b"\0" * (-len(tex) % 32)); place = len(tex)
         for k, other in enumerate(rivals):
-            f = frames(rom.u16(0x926C + 2 * other))[view]; n = len(order) + 3 * k + turn
+            f = frames(rom.u16(0x926C + 2 * other) + hills.flat(other))[view]; n = len(order) + 3 * k + turn
             assert not f[1]
             tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); p, pal, lit = reduce_lit(*(with_crew(other, f[0], pixels(f[0], palette_word(other, look))) for look in (0, 2))); tex.extend(be16(pal + lit))
             views[3 * k + turn] = struct.pack(">BBbb", n, 0, f[2], f[3])
             info[n] = (len(tex), la, p.shape[1], p.shape[0]); tex.extend((p[:, ::2] << 4 | p[:, 1::2]).tobytes())
     for n in spins: car_picture(n)
     pad = len(tex)                                      # what is left over goes in here, see below
-    crews, seen = b"", {}                               # the two in the car: per side it turns to, frame and moment: {picture, 0, left, top}
-    for flip in (0, 1):
-        for f in normal:
-            for anim in range(4):
-                two = [t for t in crew(kind, (f[0], flip, -f[2] if flip else f[2], f[3]), anim)]
-                assert len(two) == 2
-                for v, x, y in two:
-                    v = np.pad(v, ((0, 0), (0, -v.shape[1] % 8)), constant_values=-1); key = v.tobytes()
-                    if key not in seen:
-                        tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); p, pal = reduce15(v); tex.extend(be16(pal))
-                        seen[key] = len(info); info.append((len(tex), la, p.shape[1], p.shape[0])); tex.extend((p[:, ::2] << 4 | p[:, 1::2]).tobytes())
-                    crews += struct.pack(">BBbb", seen[key], 0, x, y)
-    for n in range(5):                                  # smoke behind the left wheel (model 58), then where each wheel is
+    crews = b""
+    for n in range(5):                                  # smoke behind the left wheel (model 58)
         i, _, x, y = frames(58)[n]; v = pixels(i, 0x1860, 0x34); tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); p, pal = reduce15(v); tex.extend(be16(pal))
         crews += struct.pack(">BBbb", len(info), 0, x - (rom_width(i) - 1) // 2, y - v.shape[0] + 1)
         info.append((len(tex), la, p.shape[1], p.shape[0])); tex.extend((p[:, ::2] << 4 | p[:, 1::2]).tobytes())
-    for flip in (0, 1):
-        for f in normal:
-            at = rom.u32(CREW_AT + 4 * kind) + 16 * (f[0] - rom.u16(0x9DCC + 2 * kind) // 3 + 52 * flip) + 8
-            crews += struct.pack(">4b", *(rom.s16(at + 2 * k) for k in range(4)))
     clouds = b""
     for v, x, y in puffs():                             # the cloud from under the car
         tex.extend(b"\0" * (-len(tex) % 32)); la = len(tex); p, pal = reduce15(v); tex.extend(be16(pal))
@@ -226,21 +226,20 @@ def convert(kind, margin=0, rivals=None):
     if free < 0: return convert(kind, margin + 2000, rivals)     # the memory for the rivals and the crew was guessed too small
     first = seen_first(info, len(order) + 3 * len(rivals)); assert pad <= first
     tex[first:first] = bytes(free); info = [(a + free, la + free, w, h) if la != 0xFFFFFFFF and a > first else (a, la, w, h) for a, la, w, h in info]
-    cram = np.zeros((4, 176), int); cram[:, 1:1 + len(cols)] = cols.T
     step = lambda f: struct.pack(">BBbb", order.index(f[0]), f[1], f[2], f[3])
     sections = [b"".join(struct.pack(">IIHH", *t) for t in info),
                 b"".join(step(f) for f in normal),
                 be16([len(s) for s in seqs]) + b"\0" * (32 - 2 * len(seqs)),
                 b"".join(b"".join(step(f) for f in s).ljust(160, b"\0") for s in seqs),
-                b"".join(struct.pack(">6h", anims.index(rom.u16(r)), *(rom.s16(r + k) for k in (4, 6, 10, 14)), 0) for r in rows) + sway(kind, order, normal),
+                b"".join(struct.pack(">6h", anims.index(rom.u16(r)), *(rom.s16(r + k) for k in (4, 6, 10, 14)), 0) for r in rows) + sway(kind),
                 be16(cram.ravel()), gears(kind), b"".join(views), b"".join(gears(k, (0,)) for k in rivals), crews + struct.pack(">II", place, first + free) + clouds, bytes(tex)]
     pos, head, body = 4 * 12, [len(tex)], b""
     for s in sections:
         body += b"\0" * (-(pos + len(body)) % 32); head.append(pos + len(body)); body += s
     assert pos + len(body) <= 188416
-    open(f"{OUT}/CAR{kind}.BIN", "wb").write((struct.pack(">12I", *head) + body).ljust(2048, b"\0"))
-    print("car", kind, "sprites", len(info), "bytes", len(tex), "colours", len(cols), "animations", [len(s) for s in seqs], "halved", len(small), "for the thrown crew", first + free - place)
+    hills.check_mate(file := (struct.pack(">12I", *head) + body).ljust(2048, b"\0")); open(f"{OUT}/CAR{kind}.BIN", "wb").write(file)
+    print("car", kind, "sprites", len(info), "bytes", len(tex), "colours", int((cram[0] > 0).sum()), "animations", [len(s) for s in seqs], "halved", len(small), "for the thrown crew", first + free - place)
 
 
 if __name__ == "__main__":
-    for k in range(8): convert(k)
+    for k in map(int, sys.argv[4:] or range(8)): convert(k); hills.mate(sys.modules[__name__], k)

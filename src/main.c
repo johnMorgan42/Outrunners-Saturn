@@ -27,6 +27,10 @@ typedef struct { s16 trigger, seg; u8 type; s8 side; s16 off, speed, brake; } Sp
 /* the player's car, CARn.BIN: header, then sections */
 typedef struct { u32 tex_bytes, info, normal, count, anims, rows, cram, gears, views, others, crew, tex; } CarHead;
 typedef struct { u8 tex, flip; s8 x, y; } CarView;
+/* HILLn.BIN and HALFn.BIN: the car from six heights, packed (hills.py). They take the place of the pictures in CARn.BIN once those are in picture memory */
+typedef struct { u16 at; u8 w, h; s8 x, y; } Rider;
+typedef struct { u32 body, crew[2]; u16 w, h; s8 x, y, wheel[2][4], seat[2][4]; u8 size[2]; Rider rider[2][4][2]; } Pose;
+typedef struct { u32 bytes, slot; Pose pose[33]; } Hills;
 typedef struct { u16 count, spin, grip, slip, ratio[8], pull[8][256]; } Gears;     /* 0 = automatic, 1 and up = manual */
 typedef struct { u16 count, spin, grip, slip, ratio, pull[256]; } Other;
 typedef struct { s16 anim, slow, side, up, traffic, pad; } CrashRow;
@@ -48,6 +52,7 @@ typedef struct {
 #define PARTY_MEM 0x002CE800                            /* after the largest TEX file of a last stage */
 #define SHOW_MEM(n) (PARTY_MEM + (n) * 0x18000)          /* split screen: two, with small pictures */
 #define THROW_MEM 0x002F5000                            /* after the largest TEX file */
+#define KEPT (0x060C2000 - throw->bytes)                /* the pictures that those of the thrown crew cover, before LINK_MEM */
 #define CAR_MEM   0x06094000
 #define DUO_MEM(n) (CAR_MEM + (n) * 0x10000)           /* split screen: two small car files */
 static u32 car_mem = CAR_MEM, CAR_VRAM;                 /* CAR_VRAM: its pictures, at the top of VDP1 memory */
@@ -445,14 +450,15 @@ static int squat, puff;                             /* how far the car leans bac
 static u16 shift_old;
 static int spinning;
 static const Gears *gears;
-static const CarView *car_normal, (*car_anim)[40];
+static const CarView (*car_anim)[40];
+static FAR u8 height[2];                            /* how far up each player's car is seen from, height_of() */
 static const u16 *car_count;
 static const CrashRow *crash_rows;
 static FAR struct Other_player {
     s32 car_pos, car_x, speed, steer, state_time, gear, rpm, spin, finished, autodrive, last_speed, spinning, place, titled, smoke, braking, pull, squat, puff, sway;
     u32 party_mem, party_done; const u16 *party_heard;
     u32 car_mem, vram; u16 shift_old;
-    const Gears *gears; const CarView *normal, (*anim)[40]; const u16 *count; const CrashRow *rows;
+    const Gears *gears; const CarView (*anim)[40]; const u16 *count; const CrashRow *rows;
     __typeof__(crash) crash; __typeof__(act) act;
 } foe;
 static s32 lead_pos, trail_pos;                     /* car_pos of whoever is in front, and of the other */
@@ -470,7 +476,7 @@ SMALL static void trade(void)
     SWAP(gear, foe.gear); SWAP(rpm, foe.rpm); SWAP(spin, foe.spin); SWAP(finished, foe.finished); SWAP(autodrive, foe.autodrive);
     SWAP(last_speed, foe.last_speed); SWAP(spinning, foe.spinning); SWAP(place, foe.place); SWAP(titled, foe.titled); SWAP(smoke, foe.smoke); SWAP(braking, foe.braking); SWAP(pull, foe.pull); SWAP(pull_was, foe_pull_was); SWAP(squat, foe.squat); SWAP(puff, foe.puff); SWAP(sway, foe.sway); SWAP(party_mem, foe.party_mem); SWAP(party_done, foe.party_done);
     SWAP(party_heard, foe.party_heard); SWAP(car_mem, foe.car_mem); SWAP(CAR_VRAM, foe.vram);
-    SWAP(shift_old, foe.shift_old); SWAP(gears, foe.gears); SWAP(car_normal, foe.normal); SWAP(car_anim, foe.anim);
+    SWAP(shift_old, foe.shift_old); SWAP(gears, foe.gears); SWAP(car_anim, foe.anim);
     SWAP(car_count, foe.count); SWAP(crash_rows, foe.rows); SWAP(crash, foe.crash); SWAP(act, foe.act);
     who ^= 1;
 }
@@ -514,7 +520,7 @@ static FAR struct {
     int pauses, picks, sides, goal, mine;           /* as in the packets; goal: the other's time, mine: ours */
     s32 back;                                       /* segments << 15 the road was made longer by */
     int talk, joined, tell;                         /* our announcer still speaks in the menus; joined: both go through the menus together; tell: F_PICKED, F_READY of ours */
-    int look, twin;                                 /* net_mate() */
+    int look;                                       /* net_mate() */
     const char *say; int alone;                     /* a race begun over the cable stays without rivals */
 } net;
 #define NET_X (net.guest ? 70 : -70)
@@ -686,13 +692,10 @@ static void net_end(const char *why)
     if (!finished) place = net.goal ? 2 : 1;
 }
 
-/* The rival who drives a car like the other player's. A car file has seven others, not the player's own and never the ninth; then the first of them
-   gets its pictures, see twin_pictures(). */
+/* The other player takes the place of the first rival, see mate_pictures(). */
 COLD static void net_mate(int by)
 {
-    net.look = by < CARS_ALL ? by : 0; mate = net.look - (net.look > chosen);
-    net.twin = net.look == chosen || mate >= RIVALS;
-    if (net.twin) mate = 0;
+    net.look = by < CARS_ALL ? by : 0; mate = 0;
 }
 
 #ifdef LINK_TEST                                    /* the test disc shows what goes over the cable, in the lobby and in the race */
@@ -1484,6 +1487,17 @@ static void draw_vehicle(Vehicle *v, int k)
     if (ncmd > n) v->seen |= DRAWN;
 }
 
+/* How far up a car is seen from, 0 to 5, as in the arcade (0x78D3): how much more steeply the view looks down than the road under the car goes, in steps of 48
+   (4096 to the circle). The road's own slope is worked out from the heights of its points; the last term makes an angle of the sine. */
+COLD static int height_of(int seg, s32 view)
+{
+    const Road *r = &road_data[seg < 2 ? 2 : seg];
+    s32 up = (r[-2].y - r[2].y) * 163 >> 7;
+    up += up * (up * up >> 10) / 2490;
+    view = (view - 176 - up) / 48;
+    return view < 0 ? 0 : view > 5 ? 5 : view;
+}
+
 COLD static void draw_rival(int i, int k)
 {
     const Rival *r = &rival[i];
@@ -1497,6 +1511,7 @@ COLD static void draw_rival(int i, int k)
     /* seen from the left or right, or steering */
     turn = ((s16)((road_data[car_pos >> 15].yaw - road_data[r->pos >> 15].yaw) << 4) >> 6) + (x >> 3) - r->turn / 2;
     flip = turn < 0; if (flip) turn = -turn;
+    if (linked) i = height_of(r->pos >> 15, road_data[r->pos >> 15].vpitch / 16 + car_tilt[net.look]);     /* the other player's car, see mate_pictures() */
     cv = &other_view[i][turn < 3 ? 0 : turn < 9 || act.done ? 1 : 2];
     t = (const Tex *)CAR(info) + cv->tex;
     w = (f * t->w) >> 12; h = (f * t->h) >> 12;
@@ -1504,45 +1519,96 @@ COLD static void draw_rival(int i, int k)
     off = ((flip ? -cv->x : cv->x) * f) >> 12;
     lit = *t; if (r->brake) lit.lut += 32;                     /* the colours with brake lights on follow the others */
     draw_sprite(160 + x + off - (w >> 1), y + ((cv->y * f) >> 12) - h + 1, w, h, pt[k].clip, flip << 4, CAR_VRAM, &lit);
-    if (ncmd > n) shown[who] |= 1 << i;
+    if (ncmd > n) shown[who] |= 1 << (r - rival);
 }
 
 /* Split screen: the colours after those of the picture. 1: wheels turned a little, 2: brake lights */
 static u32 look_of(s32 v, int brakes) { return (v && beat & 2 ? 32 : 0) + (brakes ? 64 : 0); }
 
-/* and the two in the car, as in convert_two.py. side: 1 when it turns left */
-static const CarView *sitting(u32 mem, int side, int tex, s32 v)
+/* which picture of the two in the car (hills.py) */
+static int moment(s32 v) { return v <= 2000 ? 0 : two ? beat >> 1 & 1 : 1 + beat % 3; }
+
+/* Undoes squeeze() in hills.py */
+static void unpack(u8 *to, const u8 *s, const u8 *end)
 {
-    return (const CarView *)(mem + ((const CarHead *)mem)->crew) + 15 + ((side * 5 + tex) * 2 + (v > 2000 ? beat >> 1 & 1 : 0)) * 2;
+    u32 flags = 1;
+    while (to < end) {
+        if (flags == 1) flags = 0x100 | *s++;
+        if (flags & 1) {
+            u32 n = (s[0] >> 4) + 3;
+            const u8 *from = to - ((s[0] & 15) << 8 | s[1]) - 1;
+            s += 2; if (n == 18) n += *s++;
+            do *to++ = *from++; while (--n);
+        } else *to++ = *s++;
+        flags >>= 1;
+    }
+}
+
+/* Picture K of a car (hard turn to straight for each height, then three for the start), and the two in it, turned to one side: unpacked behind the packed ones
+   and copied to picture memory, unless it is there from before. There is room for two of them, as the last one may still be on the way to the screen.
+   n: 0, 1 a player's own car, 2, 3 that car in the other half. */
+static FAR struct { u16 of, at, next; } seen_as[4];
+#define LATER 64                                    /* K + this: at 60 pictures a second the car itself is unpacked in one picture, the crew in the next, and until then the last one stays */
+COLD static const Pose *hill(int n, u32 mem, u32 vram, int k, int *flip, u32 *at)
+{
+    const Hills *l = (const Hills *)(mem + ((const CarHead *)mem)->tex);
+    const Pose *p;
+    int want = 1 + 2 * (k & 63) + *flip, body = 1, crew = 1;
+    if (k >= LATER && fast && seen_as[n].of) {
+        if (seen_as[n].next) { want = seen_as[n].next; body = 0; }
+        else if (want != seen_as[n].of) { seen_as[n].next = want; crew = 0; }
+    }
+    if (crew) seen_as[n].next = 0;
+    if (want != seen_as[n].of) {
+        u8 *to = (u8 *)l + l->bytes, *end;
+        u32 slot = VDP1_VRAM + vram + l->slot * ((seen_as[n].at ^ 1) + (n & 2));
+        p = &l->pose[(want - 1) >> 1];
+        end = to + ((two ? 159 + p->w * p->h / 2 : 31 + p->w * p->h) & ~31);
+        if (body) { unpack(to, (const u8 *)l + p->body, end); copy32(slot, to, end - to); }
+        if (crew) {
+            int side = (want - 1) & 1;
+            unpack(end, (const u8 *)l + p->crew[side], end + p->size[side] * 32); copy32(slot + (end - to), end, p->size[side] * 32);
+            seen_as[n].of = want; seen_as[n].at ^= 1;
+        }
+    }
+    *flip = (seen_as[n].of - 1) & 1;
+    *at = vram + l->slot * (seen_as[n].at + (n & 2));
+    return &l->pose[(seen_as[n].of - 1) >> 1];
 }
 
 /* The other player, with the pictures of their own car file. */
 COLD static void draw_foe(int k)
 {
     const CarView *cv;
-    const Tex *t;
+    const Pose *p = 0;
+    const Rider *r;
     Tex lit;
+    u32 at;
+    int k0, dx, dy;
     s32 x, y, w, h, off, f = spot(k, foe.car_pos >> 8, foe.car_x, &x, &y);
     int turn, flip, n = ncmd;
     if (!f || f > 0x1800 >> 1) return;
     x -= 160;
     turn = ((s16)((road_data[car_pos >> 15].yaw - road_data[foe.car_pos >> 15].yaw) << 4) >> 6) + (x >> 2) - foe.steer / 3;
     flip = turn < 0; if (flip) turn = -turn;
-    cv = &foe.normal[turn < 3 ? 4 : turn < 6 ? 3 : turn < 10 ? 2 : turn < 17 ? 1 : 0];
-    if (foe.crash.on) { cv = &foe.anim[foe.crash.row->anim][foe.crash.frame]; flip = foe.crash.mirror; y -= foe.crash.height * f >> 12; }
-    t = (const Tex *)(foe.car_mem + ((const CarHead *)foe.car_mem)->info) + cv->tex;
-    w = (f * (t->w & 0xFFF)) >> 11; h = (f * t->h) >> 11;
+    k0 = height[!who] * 5 + (turn < 3 ? 4 : turn < 6 ? 3 : turn < 10 ? 2 : turn < 17 ? 1 : 0);
+    if (foe.crash.on) { cv = &foe.anim[foe.crash.row->anim][foe.crash.frame]; flip = foe.crash.mirror ^ cv->flip; y -= foe.crash.height * f >> 12; k0 = cv->tex; }
+    if (!foe.crash.on || k0 < 5) {
+        p = hill(3 - who, foe.car_mem, foe.vram, k0, &flip, &at);
+        lit.addr = 128; lit.lut = look_of(foe.speed, foe.braking); lit.w = p->w; lit.h = p->h; dx = p->x; dy = p->y;
+    } else {
+        lit = ((const Tex *)(foe.car_mem + ((const CarHead *)foe.car_mem)->info))[k0]; at = foe.vram; dx = cv->x; dy = cv->y;
+    }
+    w = (f * (lit.w & 0xFFF)) >> 11; h = (f * lit.h) >> 11;
     if (w < 1 || h < 1) return;
-    off = ((flip ? -cv->x : cv->x) * f) >> 12;
-    lit = *t; if (cv->tex < 5) lit.lut += look_of(foe.speed, foe.braking);
-    draw_sprite(160 + x + off - (w >> 1), y + ((cv->y * f) >> 12) - h + 1, w, h, pt[k].clip, (flip ^ cv->flip) << 4, foe.vram, &lit);
+    off = ((flip ? -dx : dx) * f) >> 12;
+    draw_sprite(160 + x + off - (w >> 1), y + ((dy * f) >> 12) - h + 1, w, h, pt[k].clip, flip << 4, at, &lit);
     if (ncmd > n) shown[who] |= FOE_SHOWN;
-    if (cv->tex > 4 || (foe.crash.on && foe.crash.big)) return;
-    cv = sitting(foe.car_mem, flip ^ cv->flip, cv->tex, foe.speed);
-    for (n = 0; n < 2; n++, cv++) {
-        t = (const Tex *)(foe.car_mem + ((const CarHead *)foe.car_mem)->info) + cv->tex;
-        w = (f * t->w) >> 11; h = (f * t->h) >> 11;
-        if (w > 1 && h > 1) draw_sprite(160 + x + (cv->x * f >> 11), y + (cv->y * f >> 11) + 1, w, h, pt[k].clip, 0, foe.vram, t);
+    if (!p || (foe.crash.on && foe.crash.big)) return;
+    for (r = p->rider[flip][moment(foe.speed)], n = 0; n < 2; n++, r++) {
+        lit.addr = r->at * 8; lit.lut = lit.addr - 32; lit.w = r->w; lit.h = r->h;
+        w = (f * r->w) >> 11; h = (f * r->h) >> 11;
+        if (w > 1 && h > 1) draw_sprite(160 + x + (r->x * f >> 11), y + (r->y * f >> 11) + 1, w, h, pt[k].clip, 0, at, &lit);
     }
 }
 
@@ -1679,67 +1745,55 @@ SMALL static void draw_sign(void)
 }
 
 /* The player's car: always at the pivot, 160,222, but for some scenes at the party. seated: bit 0 driver, bit 1 the other */
-COLD static void draw_car(int mx, int my, int seated)
+SMALL static void draw_car(int mx, int my, int seated)
 {
-    int flip = steer > 0, x, big, low = (who ? chosen2 : chosen) == 5 ? 7 : 0;      /* the pink car stands lower than the rest */
-    const CarView *cv = &car_normal[car_view()];
-    const Tex *t;
+    int flip = steer > 0, x, y, w, h, big = 0, low = (who ? chosen2 : chosen) == 5 ? 7 : 0, k = height[who] * 5 + car_view(), n;       /* the pink car stands lower than the rest */
+    int dy = crash.on ? -crash.height : speed > 8000 && !two ? beat & 1 : 0;
+    const CarView *cv = 0;
+    const Tex *t = 0;
+    const Pose *p = 0;
+    const Rider *r;
     const u8 *s = swaying();
-    CarView swing;
-    int seat;                                   /* which of the five turns the crew and the wheels are placed for */
+    u32 at;
     Cmd *c;
-    if (crash.on) { cv = &car_anim[crash.row->anim][crash.frame]; flip = crash.mirror; }
-    else if (s) {
-        flip = *s >> 7; swing.tex = *s & 127; swing.flip = 0; seat = swing.tex < 5 ? swing.tex : 0;
-        swing.x = car_normal[seat].x; swing.y = car_normal[seat].y; cv = &swing;
-        mx += (s8)s[1] - (flip ? -swing.x : swing.x);
+    if (crash.on) { cv = &car_anim[crash.row->anim][crash.frame]; flip = crash.mirror ^ cv->flip; k = cv->tex; }
+    else if (s) { flip = *s >> 7; k = *s & 127; k += k < 5 ? 5 * ((CAR_TILT - 176) / 48) : 25; }        /* the start is always level */
+    if (!crash.on || k < 5) {
+        p = hill(who, car_mem, CAR_VRAM, crash.on || s ? k : k + LATER, &flip, &at);
+        x = p->x; y = p->y; w = p->w; h = p->h; big = two;
+        if (s && !crash.on) mx += (s8)s[1] - (flip ? -x : x);
+    } else {
+        t = (const Tex *)CAR(info) + k;
+        x = cv->x; y = cv->y; w = t->w & 0xFFF; h = t->h; at = CAR_VRAM + t->addr;
+        big = t->w >> 12 & 1;                       /* kept at half size, drawn twice as large */
     }
-    seat = cv->tex < 5 ? cv->tex : s && !crash.on ? 0 : 5;
     swung = mx;
-    t = (const Tex *)CAR(info) + cv->tex;
-    x = cv->x;
-    big = t->w >> 12 & 1;                       /* kept at half size, drawn twice as large */
-    c = cmd_new(((flip ^ cv->flip) ? 0x10 : 0) | big);
-    if (t->lut == 0xFFFFFFFF) { c->pmod = 0x00A0; c->colr = 0x0700; }
-    else { c->pmod = 0x0088; c->colr = (CAR_VRAM + t->lut) >> 3; }
-    c->srca = (CAR_VRAM + t->addr) >> 3; c->size = (t->w >> 3 & 63) << 8 | t->h;
-    c->xa = 160 - ((t->w & 0xFFF) << big) / 2 + (flip ? -x : x) + mx;
-    c->ya = 223 + my + cv->y - (t->h << big) + (crash.on ? -crash.height : speed > 8000 ? beat & 1 : 0);
-    c->xc = c->xa + ((t->w & 0xFFF) << big) - 1; c->yc = c->ya + (t->h << big) - 1;
+    if (two && clip_now != 111) clip_half();
+    c = cmd_new((flip ? 0x10 : 0) | big | two);
+    c->pmod = two ? 0x0488 : 0x0088;
+    if (p && two) { c->colr = (at + look_of(speed, braking)) >> 3; at += 128; }
+    else if (p || t->lut == 0xFFFFFFFF) { c->pmod = 0x00A0; c->colr = 0x0700; }
+    else c->colr = (CAR_VRAM + t->lut) >> 3;
+    c->srca = at >> 3; c->size = w >> 3 << 8 | h;
+    w <<= big; h <<= big;
+    c->xa = 160 - w / 2 + (flip ? -x : x) + mx;
+    c->ya = 223 + my + y - h + dy;
+    c->xc = c->xa + w - 1; c->yc = c->ya + h - 1;
     if (two) {
-        if (clip_now != 111) { Cmd c2 = *c; ncmd--; clip_half(); c = cmd_new(0); *c = c2; }
-        c->ctrl |= 1; c->pmod |= 0x400; if (cv->tex < 5) c->colr += look_of(speed, braking) >> 3;
         c->xa = 160 + (c->xa - 160) / 2; c->xc = 160 + (c->xc - 160) / 2;
         c->ya = oy + VH + (c->ya - 224) / 2; c->yc = oy + VH + (c->yc - 224) / 2;
-        if (cv->tex < 5 && !(crash.on && crash.big)) {
-            const CarView *p = sitting(car_mem, flip ^ cv->flip, cv->tex, speed);
-            int n;
-            for (n = 0; n < 2; n++, p++) {
-                if (!(seated >> (1 - n) & 1)) continue;
-                t = (const Tex *)CAR(info) + p->tex;
-                c = cmd_new(0); c->pmod = 0x0488; c->colr = (CAR_VRAM + t->lut) >> 3;
-                c->srca = (CAR_VRAM + t->addr) >> 3; c->size = (t->w >> 3 & 63) << 8 | t->h;
-                c->xa = 160 + mx / 2 + p->x; c->ya = oy + 111 + p->y - (crash.on ? crash.height / 2 : 0);
-            }
-        }
-        if (!crash.on && seat < 5 && draw_spray((const s8 *)((const CarView *)CAR(crew) + 5) + ((flip ^ cv->flip) * 5 + seat) * 4, low >> 1)) ;
-        else if (smoke && !crash.on)               /* the same as below at half size; places are already halved */
-            draw_smoke((const CarView *)CAR(crew), (const s8 *)((const CarView *)CAR(crew) + 5) + ((flip ^ cv->flip) * 5 + seat) * 4, oy + 113 + (low >> 1));
-        if (!crash.on && seat < 5) draw_puff((const CarView *)CAR(crew));
-    } else if (seat < 5 && !(crash.on && crash.big)) {       /* the two in the car, their hair in the wind */
-        const CarView *p = (const CarView *)CAR(crew) + ((flip ^ cv->flip) * 5 + seat) * 8 + (speed > 2000 ? 1 + beat % 3 : 0) * 2;
-        int n, dy = crash.on ? -crash.height : speed > 8000 ? beat & 1 : 0;
-        if (cv->tex < 5) for (n = 0; n < 2; n++, p++) {              /* the driver is the second */
-            if (!(seated >> (1 - n) & 1)) continue;
-            t = (const Tex *)CAR(info) + p->tex;
-            c = cmd_new(0); c->pmod = 0x0088; c->colr = (CAR_VRAM + t->lut) >> 3;
-            c->srca = (CAR_VRAM + t->addr) >> 3; c->size = (t->w >> 3 & 63) << 8 | t->h;
-            c->xa = 160 + mx + p->x; c->ya = 222 + my + p->y + dy;
-        }
-        if (!crash.on && draw_spray((const s8 *)((const CarView *)CAR(crew) + 85) + ((flip ^ cv->flip) * 5 + seat) * 4, low)) ;
-        else if (smoke) draw_smoke((const CarView *)CAR(crew) + 80, (const s8 *)((const CarView *)CAR(crew) + 85) + ((flip ^ cv->flip) * 5 + seat) * 4, 225 + low);
-        if (!crash.on) draw_puff((const CarView *)CAR(crew) + 97);
+        at -= 128;
     }
+    if (!p) return;
+    if (!(crash.on && crash.big)) for (r = p->rider[flip][moment(speed)], n = 0; n < 2; n++, r++) {       /* the two in the car, their hair in the wind. The driver is the second */
+        if (!(seated >> (1 - n) & 1)) continue;
+        c = cmd_new(0); c->pmod = two ? 0x0488 : 0x0088; c->srca = (at >> 3) + r->at; c->colr = c->srca - 4;
+        c->size = r->w >> 3 << 8 | r->h;
+        c->xa = 160 + (mx >> two) + r->x; c->ya = (two ? oy + 111 : 222 + my) + r->y + (dy >> two);
+    }
+    if (crash.on) return;
+    if (!draw_spray(p->wheel[flip], low >> two) && smoke) draw_smoke(CAR(crew), p->wheel[flip], (two ? oy + 113 : 225) + (low >> two));
+    draw_puff((const CarView *)CAR(crew) + (two ? 0 : 7));
 }
 
 /* What the crew do at the party: PARTYn.BIN has a list of pictures for every 30th of a second (convert_party.py). They are
@@ -1837,7 +1891,7 @@ static void act_back(u32 most)
 {
     u32 n = act.done < most ? act.done : most;
     act.done -= n;
-    copy32(VDP1_VRAM + CAR_VRAM + throw->to + act.done, (const u8 *)CAR(tex) + throw->to + act.done, n);
+    copy32(VDP1_VRAM + CAR_VRAM + throw->to + act.done, (const u8 *)KEPT + act.done, n);
     if (!act.done) act.on = A_NO;
 }
 
@@ -1888,8 +1942,8 @@ SMALL static void act_half(int steps)
 
 SMALL static void draw_act(void)
 {
-    int fr = car_view(), i = act.t + (act.on == A_GESTURE ? throw->count[0] : 0);
-    draw_figures(throw, (const u16 *)((u32)throw + throw->steps) + 2 * i, act.done, act.on == A_CRASH ? 0 : (const s8 *)throw + throw->title + 4 * (fr + (steer > 0 ? 5 : 0)));
+    int i = act.t + (act.on == A_GESTURE ? throw->count[0] : 0);
+    draw_figures(throw, (const u16 *)((u32)throw + throw->steps) + 2 * i, act.done, act.on == A_CRASH ? 0 : ((const Hills *)CAR(tex))->pose[height[who] * 5 + car_view()].seat[steer > 0]);
 }
 
 /* The name of the song slides in at the bottom, waits two seconds and slides out, as in the arcade (0x19322). Another one chases it away. */
@@ -2110,6 +2164,7 @@ static void draw_frame(View *v)
     s32 yaw = lerp(r[0].yaw, r[0].yaw + ((s16)((r[1].yaw - r[0].yaw) << 4) >> 4), q);
     u32 vyaw16 = r[0].vyaw + (s32)(((s16)(r[1].vyaw - r[0].vyaw) * q) >> 15);
     s32 base = CAR_TILT + view_tilt(), vpit = lerp(r[0].vpitch, r[1].vpitch, q) / 16 + (base < 192 ? 192 : base > 512 ? 512 : base), vyaw = (vyaw16 + 8) >> 4;
+    height[who] = height_of(car_pos >> 15, vpit);
     s32 sy = SIN(vyaw), cy = COS(vyaw), sp = SIN(vpit), cp = COS(vpit);
     /* camera: 192 units behind the car, 1/16 unit precision */
     s32 cx = lerp(r[0].x << 4, r[1].x << 4, q) + ((car_x * COS(yaw)) >> 10) - (s32)(((s64)sy * cp * 192) >> 24);
@@ -2843,7 +2898,7 @@ SMALL static void stage_on(void)
 
 /* The announcer's lines (convert_voices.py) */
 #ifndef SAY_MEM
-#define HIGH_MEM 0x060DF000                         /* 1.BIN, as in saturn.ld */
+#define HIGH_MEM 0x060DE800                         /* 1.BIN, as in saturn.ld */
 #define SAY_MEM 0x060EC000                          /* SAYM.BIN or SAYR.BIN, behind 1.BIN */
 #endif
 #define SAY_WIDE 0x06086000                         /* SAYB.BIN, only in the menus */
@@ -4238,33 +4293,29 @@ leave:
     music_play(T_NONE);
 }
 
-/* Link play: the other player has the same car as this one, or the ninth. Another car's file has its three pictures as a rival, and CAR9.BIN those of
-   the ninth (convert_formula.py); they take the place of the first rivals here. Straight and turning lie together, turning hard further back (convert_car.py). */
-COLD static void twin_pictures(void)
+/* Link play: MATEn.BIN has the other player's car from each height (hills.py). It takes the place of the rivals in the car file, who do not race then:
+   straight and turning lie together, turning hard further back (convert_car.py). */
+SMALL static void mate_pictures(void)
 {
-    char name[] = "CAR0.BIN";
-    const CarHead *from = (const CarHead *)TEX_MEM;
-    const CarView *v;
+    char name[] = "MATE0.BIN";
+    const u32 *size = (const u32 *)TEX_MEM;
+    const Tex *a = (const Tex *)(size + 2);
+    const CarView *v = (const CarView *)(a + 18);
     CarView *w = (CarView *)&other_view[0][0];
-    u32 to = 0;
-    int i;
-    name[3] += net.look > 7 ? 9 : (net.look + 1) & 7;
-    load(name, TEX_MEM);
-    v = (const CarView *)(TEX_MEM + from->views) + 3 * (net.look > 7 ? 0 : net.look > 6 ? 6 : net.look);
-    for (i = 0; i < 3; i++, v++, w++) {
-        const Tex *a = (const Tex *)(TEX_MEM + from->info) + v->tex;
-        Tex *b = (Tex *)CAR(info) + w->tex;
-        u32 colours = a->addr - a->lut, size = (colours + a->w * a->h / 2 + 31) & ~31;
-        if (i != 1) to = b->lut;
-        copy32((u32)CAR(tex) + to, (const u8 *)from + from->tex + a->lut, size);
-        b->lut = to; b->addr = to + colours; b->w = a->w; b->h = a->h; w->x = v->x; w->y = v->y;
-        to += size;
+    int first = w->tex, i;
+    Tex *b = (Tex *)CAR(info) + first;
+    u32 at[2] = { b[0].lut, b[2].lut };
+    name[4] += net.look; load(name, TEX_MEM);
+    copy32((u32)CAR(tex) + at[0], v + 18, size[0]); copy32((u32)CAR(tex) + at[1], (const u8 *)(v + 18) + size[0], size[1]);
+    for (i = 0; i < 18; i++, a++, b++, v++, w++) {
+        *b = *a; b->addr += at[i % 3 == 2]; b->lut += at[i % 3 == 2];
+        *w = *v; w->tex = first + i;
     }
 }
 
 SMALL static void load_car(int n)                         /* for the player at hand; the engine sound is always the first player's */
 {
-    char name[] = "CAR0.BIN";
+    char name[] = "CAR0.BIN", high[] = "HILL0.BIN";
     name[3] += n;
     if (two) { name[0] = 'D'; name[1] = 'U'; name[2] = 'O'; }
     car_mem = DUO_MEM(who); party_mem = SHOW_MEM(who);
@@ -4276,11 +4327,18 @@ SMALL static void load_car(int n)                         /* for the player at h
         size = load(engine, TEX_MEM);
         sound_engine((const void *)TEX_MEM, size);
     }
-    car_normal = CAR(normal); car_count = CAR(count); car_anim = CAR(anims); crash_rows = CAR(rows); gears = CAR(gears); others = CAR(others); other_view = CAR(views);
-    if (linked && net.twin) twin_pictures();
+    car_count = CAR(count); car_anim = CAR(anims); crash_rows = CAR(rows); gears = CAR(gears); others = CAR(others); other_view = CAR(views);
+    if (linked) mate_pictures();
     CAR_VRAM = (who ? foe.vram : 0x80000) - car->tex_bytes;
     copy32(VDP1_VRAM + CAR_VRAM, CAR(tex), car->tex_bytes);
-    if (!two) { char crew[] = "THROW0.BIN"; crew[5] += n; load(crew, THROW_MEM); }
+    if (!two) {
+        char crew[] = "THROW0.BIN";
+        crew[5] += n; load(crew, THROW_MEM);
+        copy32(TEX_MEM, (const u8 *)CAR(tex) + throw->to, throw->bytes); copy32(KEPT, (const void *)TEX_MEM, throw->bytes);
+    }
+    high[4] += n; if (two) { high[1] = 'A'; high[3] = 'F'; }
+    load(high, (u32)CAR(tex));
+    seen_as[who].of = seen_as[who + 2].of = seen_as[who].next = 0;
     act.on = act.done = 0;
 }
 
@@ -4842,10 +4900,6 @@ new_stage:
 after_race:
         sound_quiet();                              /* or the engine goes on through the map and the menu */
         next = 0; way_goal = winner > 0; way_new = !TOUR; song_stays = songs > 0;
-        for (i = 0; i <= two; i++) {
-            if (titled) copy32(VDP1_VRAM + CAR_VRAM, CAR(tex), car->tex_bytes);     /* its tumbling pictures again */
-            if (two) trade();
-        }
         goto from_title;
     }
 }
@@ -4853,7 +4907,7 @@ after_race:
 int main(void)
 {
     R8(0xFFFFFE10) = 1; R8(0xFFFFFE16) = 2;         /* free-running timer, clock / 128 */
-    fill32(0x060D8000, 0, 0x7000);                  /* FAR */
+    fill32(0x060D8000, 0, 0x6800);                  /* FAR */
     cd_init();
     while (!cd_load("1.BIN", (void *)HIGH_MEM, 0)) ;
     game();
