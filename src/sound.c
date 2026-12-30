@@ -10,7 +10,7 @@ typedef struct { u32 start; u16 length, loop, pitch; u8 level, eight; } Snd;
 #define NONE 0xFF
 
 static int next_shot;
-static u8 loop_on[32];
+static FAR u8 loop_on[32];
 
 static void smpc(int c)
 {
@@ -216,7 +216,7 @@ void stream_sector(volatile u32 *from)
 #define SAY_SAMPLES 3070                            /* and the first two once more behind them: the voice blends into them as it goes round */
 #define SAY_BEHIND 700                              /* stays clear of what is being played: the timer only tells about where that is */
 #define SAY_VOICE 26
-static struct { const u8 *from; int left, wrote, sample, step, on, next; u32 played, part; const u32 *bank; u16 last; } say;
+static FAR struct { const u8 *from; int left, wrote, sample, step, on, next; u32 played, part; const u32 *bank; u16 last; } say;
 
 static void say_more(int most)
 {

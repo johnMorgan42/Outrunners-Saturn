@@ -71,7 +71,7 @@ void save_load(void)
     fresh();
     if (lib) {
         u8 *data = (u8 *)&stored;
-        static Dir dir[1];
+        static FAR Dir dir[1];
         /* look first: the reader copies as much as the file holds */
         int n = ((int (*)(u32, const char *, u32, Dir *))lib[7])(0, file_name, 1, dir);
         if (n == 1 && (dir->size == sizeof(Save) || dir->size == sizeof(Save) - sizeof(Record) || dir->size == OLD_SIZE) && !((int (*)(u32, const char *, void *))lib[5])(0, file_name, data)
@@ -89,7 +89,7 @@ void save_load(void)
 /* Returns 1 if it is safely stored, 0 if not: no backup memory, or no room. */
 int save_store(void)
 {
-    static Dir dir;
+    static FAR Dir dir;
     const u32 *lib;
     const char *comment = "BEST TIMES";
     u32 i;
