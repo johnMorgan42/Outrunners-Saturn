@@ -21,7 +21,7 @@ typedef struct { u16 count, period, half, pad; u32 map[][512]; } Moving;        
 typedef struct { u16 seg, page[4]; } Swap;     /* background pages from this segment on: upper left and right, lower left and right */
 typedef struct { s16 seg, start; u8 model, model2, flags, dbl; s8 side; u8 kind; s16 x, y, dx, dy, dz, lead, leady; } Mover;
 typedef struct { s16 z0, z1, x0, x1; } Box;                     /* solid part; 128 units = 1 segment */
-typedef struct { u16 tex; u8 flip; s8 x, y, pad; } VView;
+typedef struct { u16 tex; u8 flip; s8 x, y; u8 ticks; } VView;        /* ticks: how long it stays, for those that run */
 typedef struct { s8 count; u8 snd; s16 weight; Box box; u8 colours, small; u16 first[4]; } VType;     /* first view for each slope */
 typedef struct { s16 trigger, seg; u8 type; s8 side; s16 off, speed, brake; } Spawn;
 /* the player's car, CARn.BIN: header, then sections */
@@ -1417,7 +1417,7 @@ static void draw_mover(int i, int k)
     mv[i].at = x - 160;
     if (m->kind & PACES) { w = (m->leady * f) >> 12 << (m->dbl & 3); x += mv[i].right ? -w : w; }     /* one part of a figure: the sleigh, the reindeer */
     if (x < -300 || x > 620 || y < -300 || y > 500) return;
-    n = model_tex[mv[i].t ? m->model2 + mv[i].t * 2 / (m->dbl >> 5) % ((m->dbl >> 2 & 7) + 1) : m->model][0];   /* wings, legs, rotors */
+    n = model_tex[mv[i].t ? m->model2 + mv[i].t / (m->dbl >> 5) % ((m->dbl >> 2 & 7) + 1) : m->model][0];   /* wings, legs, rotors */
     if (!(at = tex_at[n])) return;
     t = &tex_info[n];
     f = (f << (m->dbl & 3) >> 4) << (t->w >> 12);
@@ -1445,7 +1445,7 @@ static void draw_vehicle(const Vehicle *v, int k)
     u32 at;
     if (!f || f > 0x1800 >> two) return;
     x -= 160;
-    if (ty->count < 32) fr = (beat >> 1) % ty->count;           /* running */
+    if (ty->count < 32) fr = beat / vviews[ty->first[0]].ticks % ty->count;         /* running */
     else {                                          /* seen from the left or right */
         fr = ((s16)((road_data[car_pos >> 15].yaw - road_data[v->seg].yaw) << 4) >> 6) + (x >> 2) + 16 + shake[v->wobble];
         fr = fr < 4 ? 4 : fr > 27 ? 27 : fr;

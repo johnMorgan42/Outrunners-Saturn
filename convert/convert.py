@@ -191,21 +191,24 @@ WAVING = {0x12AF4, 0x12B84, 0x129AB, 0x1351E}      # handlers that step through 
 
 
 def waving_model(m, ps):
-    """One model after the other for each frame. Also the bits for the object: 3-5 frames less one, 6-7 ticks for each less one."""
+    """One model after the other for each frame. Also the bits for the object: 3-5 frames less one, 6-7 how long each stays, in 1/30 s, less one.
+    The arcade counts them down once in a step of the game (0xF30D). For more than four, each frame is there twice."""
     p = rom.u32(0x34138 + 4 * m); ticks = rom.b[p]; heads = []
     while 0 < rom.u32(p + 4 + 4 * len(heads)) < 0x80000000: heads.append(rom.u32(p + 4 + 4 * len(heads)))
     if len(heads) < 2 or not ticks: return model(m, ps), 0
+    twice = 1 + (ticks > 4); assert ticks % twice == 0 and ticks <= 4 * twice and len(heads) * twice <= 8
     word = rom.u16(rom.u32(0x32BA4 + 4 * ps))
     for n, q in enumerate(heads):
-        if (m, ps, n + 2) not in models:
+        for r in range(twice):
+            if (m, ps, n * twice + r + 2) in models: continue
             cmd, idx = rom.u16(q + 2), rom.u16(q + 4) // 3
-            models[m, ps, n + 2] = (len(models), cmd, [sprite(idx + k, cmd, word) if n == 0 or STAGE or k > (n == len(heads) - 1) else models[m, ps, 2][2][k] for k in range(5)])      # no room in stage 0 for all of the larger ones
-    waves[models[m, ps, 2][0]] = len(heads)
-    return models[m, ps, 2], len(heads) - 1 << 3 | min(max(ticks // 2, 1), 4) - 1 << 6
+            models[m, ps, n * twice + r + 2] = (len(models), cmd, [sprite(idx + k, cmd, word) if n == 0 or STAGE or k > (n == len(heads) - 1) else models[m, ps, 2][2][k] for k in range(5)])      # no room in stage 0 for all of the larger ones
+    waves[models[m, ps, 2][0]] = len(heads) * twice
+    return models[m, ps, 2], len(heads) * twice - 1 << 3 | ticks // twice - 1 << 6
 
 
 def moving_model(m, ps):
-    """All frames of a model in one size, one model after the other. Returns the first, how many, and the ticks (1/60 s) for each."""
+    """All frames of a model in one size, one model after the other. Returns the first, how many, and the ticks (1/30 s) for each."""
     p = rom.u32(0x34138 + 4 * m); ticks = rom.b[p]; heads = []
     while 0 < rom.u32(p + 4 + 4 * len(heads)) < 0x80000000: heads.append(rom.u32(p + 4 + 4 * len(heads)))
     if len(heads) < 2 or not ticks: return model(m, ps, True), 1, 1
@@ -486,8 +489,8 @@ colours, all_views, at_view = {}, [], {}            # model -> its sets of colou
 
 
 def vehicle_model(m):
-    """All pictures of a model: 32 views (left to right) for each slope, or a running cycle"""
-    p = rom.u32(0x34138 + 4 * m); count, made = 0, {}
+    """All pictures of a model: 32 views (left to right) for each slope, or a running cycle, whose last byte is how long each stays, in 1/30 s"""
+    p = rom.u32(0x34138 + 4 * m); count, made, ticks = 0, {}, rom.b[p]
     while count < 128 and 0 < rom.u32(p + 4 + 4 * count) < 0x80000000: count += 1
     for r in VIEWS if count == 128 else [0]:
         at_view[m, r] = len(all_views)
@@ -504,7 +507,8 @@ def vehicle_model(m):
                 for pal in pals: tex.extend(be16(pal))
                 made[idx] = len(texinfo); texinfo.append((len(tex), la, im.shape[1], im.shape[0]))
                 tex.extend((px15[:, ::2] << 4 | px15[:, 1::2]).tobytes()); blocks.append((la, len(tex) - la))
-            all_views.append(struct.pack(">HBbbx", made[idx], rom.u16(q + 2) & 0x40, rom.s16(q + 8), rom.s16(q + 6)))
+            all_views.append(struct.pack(">HBbbB", made[idx], rom.u16(q + 2) & 0x40, rom.s16(q + 8), rom.s16(q + 6), 0 if count == 128 else ticks))
+    assert count == 128 or ticks
     return count
 
 

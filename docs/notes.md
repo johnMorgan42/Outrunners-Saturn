@@ -32,6 +32,28 @@ Places such as 0x9DCC are addresses in the arcade's program.
   32 bytes take to go, in steps of 4.8 us: by DMA (level, edge) and by interrupts. About 2400 is right. That part needs neither a cable nor a second console.
 - Tested with two Mednafens joined, 50 with 60 Hz: finding each other, a race, back to the options and in again, the cable pulled in a race. Mednafen needed the serial port's interrupts and its real speed for this. Not tested: real consoles.
 
+# Speeds of the crowds and animals (for 1.3.2, not released)
+
+- **Whatever steps through the pictures of a model ran too fast**, at all ten goals and in the races. 0xF30D counts the model's first byte down once in each step of the arcade's game, 1/30 s; here it was taken for 1/60 s, and halves were
+  rounded down. Read from the arcade's memory in MAME (object + 0x40 is the picture) at the end of a whole race to each goal, in screen refreshes at 60 Hz for one picture:
+
+  | At the goals | Arcade and now | 1.3.1 |
+  |---|---|---|
+  | Crowds at every checkpoint and goal (0xA8), beside the road (0x72), China (0x182, 0x184), Kenya (0x256), part of Russia (0x241) | 8 | 4 |
+  | Japan (0x192), Switzerland (0x178) | 6 | 2 |
+  | The rest of Russia (0x242) | 16 | 8 |
+  | What crosses behind: Australia (0x230), Ocean Tunnel (0x3A2) | 6 | 3 |
+  | Hong Kong (0x3A3) | 12 | 6 |
+  | Northern Europe (0x3A0), Spain (0x3A4, 0x3A5) | 8 | 4 |
+
+- How: waving_model() in convert.py gives an object the arcade's count itself (one of 8 is stored as each picture twice with 4), and draw_mover() no longer doubles the time. Things that run in the traffic lists have their count in the last byte
+  of VView: cyclists 8 refreshes (they had 4), the other animal in Kenya (0x71) 6 (4), elephants, camels and reindeer 4 as before. Animals that cross or walk along the road (0x12BAE, 0x12CAA, 0x12DB7, 0x12EA2) were twice too fast too.
+- How far they walk in a step (22) was right. So are the lights that change colour, one step for each entry.
+- STAGEnn.BIN and PAIRnn.BIN are different. An older program can use them, but needs the new src/main.c for what crosses and for the cyclists. web/program has not been built anew.
+- Room: 0.BIN, 1.BIN, .bss and .far are as long as before.
+- Tested in Mednafen: the crowds at all ten goals at 60 and 50 Hz (30 steps a second in both), Russia and Kenya in split screen, by comparing each picture with the one before. The cyclists were seen, but they and what crosses were not timed there.
+  Not tested: a real Saturn, link play.
+
 # After 1.3.1, not released
 
 - **DREAM FLYING from the goal on.** The arcade plays its music code 0x10 when the car crosses the goal, shows the name, and lets it play through the finish scene, the map and the name entry; code 0x1E ends it as
@@ -696,7 +718,7 @@ whole world. Any button skips it.
   jump.sh N goes to stage N straight after the opening stage (paths inside are from the test machine).
 
 ## Stage files
-Things that move have one byte with their scale (bits 0-1), pictures less one (2-4) and 1/60 s for each picture (5-7).
+Things that move have one byte with their scale (bits 0-1), pictures less one (2-4) and 1/30 s for each picture (5-7).
 RING.BIN (car selection, made by convert_ring.py) loads at 0x00240000 behind MENU.BIN. ref/menu/ring.npz is the recording it is made from:
 every sprite of a full turn each way, by capture/cap_sel4.lua with pk.py and mkring.py.
 BOARD.BIN (the two gear boards, made by convert_board.py from ref/menu/board.npz, recorded with capture/tm.lua and mkboard.py) loads at 0x0022B000.
