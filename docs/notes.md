@@ -4,6 +4,17 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# A flicker near checkpoints, seen on a real Saturn (cause not proven)
+
+- Seen in the top half of the picture, with one player, near a checkpoint or while the next stage loads. Mednafen does not show it.
+- Measured in Mednafen (one player, automatic, stages cut short with -DHOP): from the checkpoint to the new stage every write to colour memory is done before the picture begins. The closest is the one step in which the new
+  background's colours were all written at once (turn_show): done 8 lines before the picture, after about 30 lines of work. A console about a quarter slower than the emulator would still be writing in the first lines, once for each stage.
+  Colours that change in the picture showed as a flickering line at the name entry. That this is the flicker near checkpoints is a guess, and it would explain the top lines better than the whole top half.
+- **Now** those colours come in parts of 256, while the background is still hidden: done 19 lines before the picture. While a stage changes over, a swap that comes late has 12 lines of the blanking, not 28 (swap_fast).
+  The new background comes a few pictures later. If the console is late just then, a picture stays one field longer instead.
+- **Room**: job (cd.c) and seven small variables lie in FAR now. 16 bytes are left in 0.BIN with its variables, 1.BIN is as long as before.
+- Not tested: a real Saturn, 50 Hz, link play. No disc file changes but 0.BIN and 1.BIN. web/program is not built anew.
+
 # Outrunners 1.5, all of it together (test disc, not released)
 
 - Dream Flying, the speeds of the crowds, no hits from unseen cars (EASY and MEDIUM only), the way into the car selection, the turning clock and link play before the car selection, in one program.
