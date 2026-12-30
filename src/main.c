@@ -1490,7 +1490,7 @@ static void draw_vehicle(Vehicle *v, int k)
    (4096 to the circle). The road's own slope is worked out from the heights of its points; the last term makes an angle of the sine. */
 COLD static int height_of(int seg, s32 view)
 {
-    const Road *r = &road_data[seg < 2 ? 2 : seg];
+    const Road *r = &road_data[seg < 4 ? 2 : seg - 2];         /* two segments nearer than the car: closest to the arcade on San Francisco's crests */
     s32 up = (r[-2].y - r[2].y) * 163 >> 7;
     up += up * (up * up >> 10) / 2490;
     view = (view - 176 - up) / 48;
@@ -2163,7 +2163,7 @@ static void draw_frame(View *v)
     s32 yaw = lerp(r[0].yaw, r[0].yaw + ((s16)((r[1].yaw - r[0].yaw) << 4) >> 4), q);
     u32 vyaw16 = r[0].vyaw + (s32)(((s16)(r[1].vyaw - r[0].vyaw) * q) >> 15);
     s32 base = CAR_TILT + view_tilt(), vpit = lerp(r[0].vpitch, r[1].vpitch, q) / 16 + (base < 192 ? 192 : base > 512 ? 512 : base), vyaw = (vyaw16 + 8) >> 4;
-    height[who] = height_of(car_pos >> 15, vpit);
+    height[who] = height_of(car_pos >> 15, vpit + PULL10 * 11 / PULL);        /* near a fork the arcade looks down more steeply than this view */
     s32 sy = SIN(vyaw), cy = COS(vyaw), sp = SIN(vpit), cp = COS(vpit);
     /* camera: 192 units behind the car, 1/16 unit precision */
     s32 cx = lerp(r[0].x << 4, r[1].x << 4, q) + ((car_x * COS(yaw)) >> 10) - (s32)(((s64)sy * cp * 192) >> 24);

@@ -5,7 +5,7 @@ const SONGS = "01 02 03 04 05 06 07 08 0E 12 0D".split(" "), MEGA = [10, 34, 31,
 const CARS = [...Array(8).keys()].map(k => `CAR${k}.BIN`);
 
 export const JOBS = [
-  { name: "the cars", weight: 5, run: ["convert_car A T GEN"], out: "CAR?.BIN" },
+  { name: "the cars", weight: 5, run: ["convert_car A T GEN"], out: "CAR?.BIN HILL?.BIN MATE?.BIN" },
   // sound: the long ones first
   ...RADIO.map((c, i) => ({ name: `radio song ${i + 1}`, weight: 30, arcade: ["v4", "M" + c], run: [`convert_radio REC GEN ${c}`], out: `SONG${11 + i}.PCM` })),
   ...MEGA.map((n, i) => ({ name: `Mega Drive song ${i + 1}`, weight: 30, mega: [two(n)], run: [`convert_mega REC/mega GEN ${n}`], out: `SONG${30 + i}.PCM` })),
@@ -17,7 +17,7 @@ export const JOBS = [
   { name: "goal music", weight: 20, arcade: ["M10"], run: ["convert_radio REC GEN 10"], out: "SONG39.PCM" },
   // pictures
   ...STAGES.map(k => ({ name: `course ${k + 1}`, weight: 16, after: CARS, run: [`convert A T REF GEN ${k}`], out: `STAGE${two(k)}.BIN STAGE${two(k)}.TEX` + (k ? "" : " sin.bin") })),
-  { name: "the pit crews", weight: 10, after: CARS, run: ["convert_party A T GEN"], out: "PARTY?.BIN THROW?.BIN" },
+  { name: "the pit crews", weight: 10, after: [...CARS, ...CARS.map(c => c.replace("CAR", "HILL"))], run: ["convert_party A T GEN"], out: "PARTY?.BIN THROW?.BIN" },
   { name: "the title", weight: 6, run: ["convert_title A T GEN REF"], out: "TITLE.BIN TITLE2.BIN" },
   { name: "the demo", weight: 4, run: ["convert_demo A T GEN REF"], out: "DEMO.BIN" },
   { name: "the portraits", weight: 10, run: ["convert_idle A T GEN REF", "convert_load GEN", "convert_lap A T REF GEN", "portrait V GEN", "small V GEN"], out: "IDLE.BIN PORT?.BIN COURSE?.BIN LOAD?.BIN lap.bin" },
@@ -25,8 +25,8 @@ export const JOBS = [
   { name: "the car selection", weight: 5, run: ["convert_ring A T REF GEN V"], out: "RING.BIN" },
   { name: "the world map", weight: 14, run: ["convert_map A T GEN REF V", "convert_close A T GEN REF V"], out: "MENU.BIN CLOSE?.BIN" },
   { name: "the name entry", weight: 6, run: ["crew V REF/menu/name8.npz", "convert_name A T GEN REF"], out: "NAME.BIN" },
-  { name: "split-screen cars", weight: 8, after: CARS, run: ["convert_two A T GEN cars"], out: "DUO?.BIN" },
-  { name: "Virtua Formula", weight: 15, after: CARS, run: ["convert_formula A T GEN V"], out: "CAR8.BIN CAR9.BIN PARTY8.BIN THROW8.BIN DUO8.BIN SHOW8.BIN" },
+  { name: "split-screen cars", weight: 8, after: CARS, run: ["convert_two A T GEN cars"], out: "DUO?.BIN HALF?.BIN" },
+  { name: "Virtua Formula", weight: 15, after: CARS, run: ["convert_formula A T GEN V"], out: "CAR8.BIN HILL8.BIN MATE8.BIN PARTY8.BIN THROW8.BIN DUO8.BIN HALF8.BIN SHOW8.BIN" },
   { name: "the endings", weight: 10, after: [...CARS, ...CARS.map(c => c.replace("CAR", "DUO"))], run: ["convert_show A T GEN"], out: "SHOW?.BIN" },
   ...[0, 1, 2, 3].map(q => { const mine = STAGES.filter(k => k % 4 === q); return { name: `split-screen scenery ${q + 1}`, weight: 10,
     after: [...CARS, ...CARS.map(c => c.replace("CAR", "DUO")), ...mine.flatMap(k => [`STAGE${two(k)}.BIN`, `STAGE${two(k)}.TEX`])], run: [`convert_two A T GEN ${mine.join(" ")}`], out: "PAIR??.BIN" }; }),

@@ -13,6 +13,22 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Pictures late in a whole race, by a program that counts them (pace in main.c): one player none of 15142, split screen 22 of 15425 (1.3.1: none, and 80 of 15168 on another road).
 - web/program is not that of 1.5 yet: for the release build it anew, and see "On the web page" below for what goes away. The converters' OUTRUNNERS_131 goes with it.
 
+# The car seen from higher or lower on hills (for 1.5)
+
+- **The arcade's rule** (0x78D3): each car has six pictures of every turn, from low behind to high above. Which one: (how far the camera looks down - 176 - the slope of the road under the car) / 48, from 0 to 5, 4096 to the circle.
+  So more of the car's top is seen just over a crest and where the view goes up at a fork, and least on the way down. On a level road it is 1, 1, 2, 2, 2, 1, 4, 3 for the eight cars. The port always showed 0, the lowest, on level roads too.
+- Rule against 22,004 frames logged in MAME: 21,890 the same. The Saturn's own choice against the arcade's (yellow car, opening stage and San Francisco): 98 % the same, the rest one step beside it, for a moment.
+  At a fork the arcade looks down more steeply than the port's view does, so height_of() gets the difference there.
+- **Memory**: six heights of a car are too much for picture memory. HILLn.BIN (one player) and HALFn.BIN (split screen) hold them packed in work memory (convert/hills.py, squeeze()), where the car file's pictures lay after they went to picture memory.
+  hill() in main.c unpacks the one that is shown into one of two places in picture memory. At 60 pictures a second the car is unpacked in one picture and the crew in the next: both at once made one picture in 6000 late with the pink car.
+- **Virtua Formula** has six new heights, drawn from its model 3 degrees apart.
+- **Link play**: MATEn.BIN has the other player's car from six heights and three turns; it takes the place of CAR9.BIN and of twin_pictures(). The largest cars have no room for the highest ones, so the next one below stands for them.
+- Not done: the cars driven by the console are always seen as on a level road (no room in picture memory).
+- **Files**: CARn, DUOn, PARTYn, THROWn, SHOWn (0 to 8) and CLOSEn change; HILLn, HALFn, MATEn are new; CAR9 is gone. STAGEnn and PAIRnn stay. 1.BIN is loaded to 0x060DE800 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py).
+- **The web page**: these files do not go with the program of 1.3.1 or of Link Test 3, so web/program has to change to 1.5 together with them.
+- **Room**: about 1.2 KB left in 0.BIN with its variables, 400 bytes in 1.BIN, 1.1 KB in FAR.
+- Tested in Mednafen: one player with all nine cars, crashes with four of them, shortened races to the goal with four, split screen, link play with two emulators, 50 and 60 Hz. One player: no picture late in 6000. Not tested: a real Saturn.
+
 # Pulling away, as fast as in the arcade (for 1.5)
 
 - Compared tick by tick, from GO, in MAME and Mednafen: all eight cars, automatic, accelerator held before GO. The first second was already the same in seven of them, but car 6 was
@@ -45,7 +61,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - The cable comes first (CALLING), then both go through the menus while they are joined (net_menu, once per field): the top line says which car the other player looks at, has PICKED, or that they are READY. The race
   begins when both are done (WAITING). If the other one goes back or the cable is pulled, the menus go back to WAITING FOR CHALLENGERS! after a second. The packets have another version (3), so Link Test 2 does not join it.
 - From the arcade: the flag with the other's number on the car they took, 12 of 64 fields on, 4 off, 12 on (ring_mate), and JUST A MOMENT PLEASE (sprites 9290 and 9292, part 10 of RING.BIN). Both can take the same
-  car, as in the arcade: a car file has the seven others as rivals, not its own, so twin_pictures() reads another car's file too and puts those three pictures in the place of the first rivals. Virtua Formula has a small file for this, CAR9.BIN (convert_formula.py): straight, turning, turning hard, with the red light at the back on when it brakes.
+  car, as in the arcade: a car file has the seven others as rivals, not its own, so its pictures come from a file of their own, MATEn.BIN (see the hills above).
 - cable_open() took the console's interrupts off and cable_close() put them on again. The next cable_open() then found one waiting, and with a BIOS that does not take it the game stood still. They stay off now until the CD player.
 - Little room is left: about 700 bytes in 0.BIN and 130 in 1.BIN, before Dream Flying.
 - Tested with two Mednafens joined, 50 with 60 Hz: choosing, the same car twice, Virtua Formula twice, both ready and the race, going back and in again, the other one gone. Not tested: real consoles.
@@ -783,7 +799,7 @@ title, made by convert_title.py from ref/menu/title.npz. The recording was made 
 DUO0.BIN to DUO7.BIN (split screen: car files at half size, without rivals, all with room for the same bytes of pictures) load at 0x06094000 and 0x060A4000.
 PAIRnn.BIN (split screen, made by convert_two.py) takes the place of STAGEnn.TEX. It holds all pictures of a stage, the largest at half
 size, and they all stay in VDP1 memory, because the players may be anywhere.
-CAR0.BIN to CAR7.BIN (the player's car, the seven rivals and the crash table): the chosen one loads at 0x06094000.
+CAR0.BIN to CAR7.BIN (the player's car in a crash, the seven rivals and the crash table): the chosen one loads at 0x06094000, and HILLn.BIN (the car driving) where its pictures were.
 SHOW0.BIN to SHOW7.BIN (finish scenes for split screen, half size, made by convert_show.py) load at 0x002CE800 and 0x002E6800.
 PARTY0.BIN to PARTY7.BIN (finish scenes, made by convert_party.py) load at 0x002CE800 with the last stage. Their pictures replace those of
 tumbling and of the rivals after the finish.
