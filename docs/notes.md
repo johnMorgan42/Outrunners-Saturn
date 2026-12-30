@@ -33,6 +33,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Pictures late in a whole race, by a program that counts them (pace in main.c): one player none of 15142, split screen 22 of 15425 (1.3.1: none, and 80 of 15168 on another road).
 - Test 2 adds the arcade's pull-away, the car's height on hills, the steeper view at forks and the colours read in the blanking. Again whole races in Mednafen: one player at 60 Hz (2 pictures of 15062 late) and 50 Hz, split screen
   (22 of 15823 late), and two joined consoles, 50 and 60 Hz, that both reached the goal, first and second. Not tested: a real Saturn.
+- Test 3 adds the longer cheer at the goal. Whole races in Mednafen again: one player at 60 Hz (2 pictures of 15063 late) and 50 Hz, split screen (22 of 15823 late), and link play with both consoles at the goal.
 - web/program is not that of 1.5 yet: for the release build it anew, and see "On the web page" below for what goes away. The converters' OUTRUNNERS_131 goes with it.
 
 # The view at forks, as steep as in the arcade (for 1.5)
