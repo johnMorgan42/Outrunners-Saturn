@@ -11,6 +11,7 @@ to be drawn is written down for every 30th of a second.
 """
 import struct, sys
 import numpy as np
+import hills
 from convert_car import rom, pixels, reduce15, OUT, FULL, crew, palette_word, frames as car_frames
 
 FILE_LIMIT, THROW_LIMIT, AFTER, QUIET = 151552, 45056, 15, 255            # bytes; how long a scene stays when it is over; no sound
@@ -131,7 +132,7 @@ def size(i, seen={}):
 def room_of(kind):
     """The car file, and where its section "crew" says that the room for the thrown crew begins and ends"""
     car = open(f"{OUT}/CAR{kind}.BIN", "rb").read(); h = struct.unpack(">12I", car[:48])
-    return car, h, struct.unpack_from(">II", car, h[10] + 85 * 4 + 40)
+    return car, h, struct.unpack_from(">II", car, h[10] + 5 * 4)
 
 
 def shrink15(v):
@@ -268,8 +269,10 @@ def gesture_scene(kind):
 
 def throw(kind):
     crash = crash_scene(kind); gesture, seats = gesture_scene(kind); seats = b"".join(struct.pack(">4b", *s) for s in seats)
-    _, _, (place, end) = room_of(kind); a = used([gesture]); keys = a + [k for k in used([crash]) if k not in a]
-    pack(f"THROW{kind}", place, end - place, THROW_LIMIT, keys, [crash, gesture], lambda: seats, len(a))
+    _, h, (place, end) = room_of(kind); a = used([gesture]); keys = a + [k for k in used([crash]) if k not in a]
+    # HILLn.BIN lies where the pictures of the car were in work memory, with one place to unpack in, and behind it are those that THROWn.BIN covers (KEPT in main.c)
+    size, slot = struct.unpack(">2I", open(f"{OUT}/HILL{kind}.BIN", "rb").read(8)); left = hills.CAR_END - h[11] - max(size + 2047 & ~2047, size + slot) & ~31
+    pack(f"THROW{kind}", place, min(end - place, left), THROW_LIMIT, keys, [crash, gesture], lambda: seats, len(a))
 
 
 if __name__ == "__main__":

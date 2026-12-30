@@ -11,6 +11,7 @@ Writes OUTDIR/RING.BIN, big endian. u32 where each part starts:
  3 144 x u32: lists of the ring, one for each step     7 pixels and colours   8 bytes of them
  9 144 x u16: how far the sky is moved, 0 to 1023
 10 JUST A MOMENT and PLEASE for link play: 16 colours, then 216 x 21 and 96 x 21 pixels of 4 bits, each filled up to 8 bytes
+11 WELCOME! for the way in: 8 x {u32 pixels, u32 left edge, u16 w, u16 h}, then 5 x 16 colours and the pixels; places count from the colours
 A list is u16 count and items {u8 picture, u8 flags, s16 x, s16 y, u16 w, u16 h}. Flags: 1 turned over left to right; 2 moves
 by itself: x, y are the middle of its foot and w its scale (256 = 1), otherwise the top left corner.
 """
@@ -183,11 +184,27 @@ inks = sorted(set(np.concatenate([a.ravel() for a in moment]).tolist()) | {0}); 
 dots = [np.searchsorted(inks, a).astype("u1") for a in moment]
 moment = struct.pack(">16H", *(inks + [0] * 16)[:16]) + b"".join((lambda b: b + b"\0" * (-len(b) % 8))((a[:, ::2] << 4 | a[:, 1::2]).tobytes()) for a in dots)
 
-OLD = "OUTRUNNERS_131" in os.environ                         # as Outrunners 1.3.1 has it, without the words: the web page still makes that disc
-out = bytearray(40 if OLD else 44)
+# WELCOME!, over the scene until the view has pulled back to the car: five sets of colours that run along the letters
+HELLO = (5648, 56), (5630, 88), (5637, 120), (5628, 152), (5640, 184), (5638, 216), (5630, 248), (5652, 280)      # picture, its middle
+sets = [[np.array(rom.part(0x30, i, word, INK)) for i, _ in HELLO] for word in range(0x100, 0x150, 0x10)]
+dyes = {}                                                     # the colours of a dot in all five sets -> its number
+def dots_of(k):
+    a = np.stack([s[k] for s in sets]); h, w = a.shape[1:3]; out = np.zeros((h, w), "u1")
+    for y, x in zip(*np.nonzero(a[0, ..., 3])):
+        c = tuple(0x8000 | (0 if v[3] == 110 else int(v[0]) >> 3 | int(v[1]) >> 3 << 5 | int(v[2]) >> 3 << 10) for v in a[:, y, x]); out[y, x] = dyes.setdefault(c, len(dyes) + 1)
+    return out
+glyphs = [dots_of(k) for k in range(8)]; assert len(dyes) < 16 and all(g.shape[1] % 8 == 0 for g in glyphs)
+table, laid, dots = b"", {}, bytearray(np.array([[0] + [c[k] for c in dyes] + [0] * (15 - len(dyes)) for k in range(5)]).astype(">u2").tobytes())
+for g, (i, x) in zip(glyphs, HELLO):
+    if i not in laid: dots.extend(b"\0" * (-len(dots) % 8)); laid[i] = len(dots); dots.extend((g[:, ::2] << 4 | g[:, 1::2]).tobytes())
+    table += struct.pack(">IIHH", laid[i], x - (g.shape[1] - 1) // 2, g.shape[1], g.shape[0])
+assert len(dots) <= 4352, len(dots)                           # HELLO_SIZE in main.c
+hello = table + bytes(dots).ljust(4352, b"\0")
+
+out = bytearray(48)
 def put(b): out.extend(b"\0" * (-len(out) % 4)); a = len(out); out.extend(b); return a
 def many(ls): a = [put(l) for l in ls]; return put(struct.pack(f">{len(a)}I", *a))
-parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes())] + ([] if OLD else [put(moment)])
+parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes()), put(moment), put(hello)]
 out[:4 * len(parts)] = struct.pack(f">{len(parts)}I", *parts)
 assert len(tex) <= 0x52260 and len(out) <= 0xA2000, (len(tex), len(out))
 open(f"{sys.argv[4]}/RING.BIN", "wb").write(out)

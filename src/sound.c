@@ -10,7 +10,7 @@ typedef struct { u32 start; u16 length, loop, pitch; u8 level, eight; } Snd;
 #define NONE 0xFF
 
 static int next_shot;
-static u8 loop_on[32];
+static FAR u8 loop_on[32];
 
 static void smpc(int c)
 {
@@ -54,7 +54,7 @@ static u16 slot_start(int slot, int id, int loops)
     const volatile Snd *s = &SND[id];
     u32 at = s->start;
     SLOT(slot, 0x02) = at;
-    SLOT(slot, 0x04) = 0;
+    SLOT(slot, 0x04) = loops ? s->loop : 0;
     SLOT(slot, 0x06) = s->length - 1;
     SLOT(slot, 0x08) = 0x1F;                        /* straight to full level and stay there */
     SLOT(slot, 0x0A) = 0x1F;
@@ -67,12 +67,39 @@ static u16 slot_start(int slot, int id, int loops)
     return (loops ? 0x20 : 0) | (s->eight ? 0x10 : 0) | (at >> 16 & 15);
 }
 
+/* The crowd's cheer comes in, goes round for as long as the arcade's and fades: 390/60 s, then 26 dB a second, which the sound chip does by itself.
+   Two can be heard at once, as there. A third only makes one of them last longer. */
+#define CHEER 27                                    /* its two slots */
+static int cheer[2];
+
+void cheer_step(int fields)                         /* 60 a second */
+{
+    int i;
+    for (i = 0; i < 2; i++) if (cheer[i] && (cheer[i] -= fields) <= 0) { cheer[i] = 0; SLOT(CHEER + i, 0) = 0x1000 | (SLOT(CHEER + i, 0) & 0x7FF); }
+}
+
+static void cheer_start(void)
+{
+    int i = cheer[0] > cheer[1], slot = CHEER + i;  /* the one that ends first */
+    volatile int spin = 60;
+    u16 c;
+    if (!cheer[i]) {
+        SLOT(slot, 0x0A) = 0x1F; SLOT(slot, 0) = 0x1000 | (SLOT(slot, 0) & 0x7FF);
+        while (spin--) ;
+        c = slot_start(slot, S_CROWD, 1);
+        SLOT(slot, 0x0A) = 15 << 10 | 11;
+        SLOT(slot, 0) = 0x1800 | c;
+    }
+    cheer[i] = 390;
+}
+
 void sound_play(int id)
 {
     int slot = ONE_SHOTS + next_shot;
     volatile int spin = 60;
     u16 c;
     if (id < 0) return;
+    if (id == S_CROWD) { cheer_start(); return; }
     next_shot = (next_shot + 1) & 7;
     SLOT(slot, 0) = 0x1000 | (SLOT(slot, 0) & 0x7FF);   /* stop what it played before */
     while (spin--) ;
@@ -119,11 +146,12 @@ void sound_other(int n, int kind, int step, int quiet, int pan)
     if (quiet < NONE) SLOT(23 + n, 0x16) = 7 << 13 | pan << 8;
 }
 
-void sound_quiet(void)                              /* every looping sound off */
+void sound_quiet(void)                              /* every looping sound off; a cheer fades */
 {
     int i;
     for (i = 0; i < 5; i++) { voice = 0; sound_loop(i, 1024, NONE); voice = 18; sound_loop(i, 1024, NONE); }
     keep_loop(23, 0, 1024, NONE); keep_loop(24, 0, 1024, NONE);
+    cheer_step(999);
     voice = 0;
 }
 
@@ -144,12 +172,12 @@ void sound_engine(const void *file, u32 size)
 #define SAMPLES 16384
 #define VOICE 25
 #define SECTOR 1984
-static int ring_at, ring_on, ring_quiet;
+static int ring_at, ring_on, ring_quiet, ring_room;    /* ring_room: how much there was, which only grows until more is written */
 
 void stream_stop(void)
 {
     SLOT(VOICE, 0) = 0x1000 | (SLOT(VOICE, 0) & 0x7FF);
-    ring_at = ring_on = 0;
+    ring_at = ring_on = ring_room = 0;
 }
 
 void stream_quiet(int q) { ring_quiet = q; SLOT(VOICE, 0x0C) = q; }     /* 0: loud, each step 3/8 dB less */
@@ -160,7 +188,8 @@ int stream_room(void)                               /* for another sector? */
     if (ring_on) {
         R16(0x25B00408) = VOICE << 11;              /* which quarter it is playing; the one it is in may not be touched */
         room = ((R16(0x25B00408) >> 7 & 15) * 4096 - ring_at) & (SAMPLES - 1);
-        if (room > 12288 + 2048) { stream_stop(); room = SAMPLES; }     /* nearly caught up: silence until there is more */
+        if (room > 12288 + 2048 || room < ring_room) { stream_stop(); room = SAMPLES; }     /* nearly caught up, or already past: silence until there is more */
+        else ring_room = room;
     }
     return room >= SECTOR + 16;
 }
@@ -173,6 +202,7 @@ __attribute__((optimize("Os"))) static void stream_go(void)
     SLOT(VOICE, 0x0E) = SLOT(VOICE, 0x10) = SLOT(VOICE, 0x12) = SLOT(VOICE, 0x14) = 0;
     SLOT(VOICE, 0x16) = 7 << 13;
     SLOT(VOICE, 0) = 0x1820 | RING >> 16;
+    R16(0x25B00408) = VOICE << 11;                  /* stream_room() asks where it is */
     ring_on = 1;
 }
 
@@ -208,7 +238,8 @@ void stream_sector(volatile u32 *from)
             d[1] = ((s8)(v >> 8) * up) << 16 | ((s8)v * up & 0xFFFF);
         }
     }
-    if (!ring_on && ring_at >= 4 * SECTOR) stream_go();
+    if (ring_on) ring_room -= SECTOR;
+    else if (ring_at >= 4 * SECTOR) stream_go();
 }
 
 /* The announcer: 4 bits a sample, unpacked a little ahead of the voice that plays a small ring (convert_voices.py). */
@@ -216,7 +247,7 @@ void stream_sector(volatile u32 *from)
 #define SAY_SAMPLES 3070                            /* and the first two once more behind them: the voice blends into them as it goes round */
 #define SAY_BEHIND 700                              /* stays clear of what is being played: the timer only tells about where that is */
 #define SAY_VOICE 26
-static struct { const u8 *from; int left, wrote, sample, step, on, next; u32 played, part; const u32 *bank; u16 last; } say;
+static FAR struct { const u8 *from; int left, wrote, sample, step, on, next; u32 played, part; const u32 *bank; u16 last; } say;
 
 static void say_more(int most)
 {

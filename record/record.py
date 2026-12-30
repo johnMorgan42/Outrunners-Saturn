@@ -15,6 +15,8 @@ REVS = "10=08,12=20 12=20 10=20,12=20 12=20 10=40,12=20 12=20 10=50,12=20 12=20 
 JOBS = {
     # the car selection, the line-up and the map
     "M0F": ("codes", "0F 1F", 18000), "M0B": ("codes", "0B 1F", 9000), "M0A": ("codes", "0A 1F", 6000),
+    # from the goal to the end of the name entry: DREAM FLYING
+    "M10": ("codes", "10 1F", 10800),
     # the Mega Radio Station: five minutes each, to find where a song comes round, and its jingle
     **{f"M{c}": ("codes", f"{c} 1F", 18000) for c in "E1 E2 E3 E4 E5 E6 E7 E8 E9 EA EC ED EF F0 F1 F2 F3 F4".split()},
     "MEE": ("jingle", "E0 EE", 420),

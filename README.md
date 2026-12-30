@@ -21,10 +21,10 @@ three games.
 inside your browser. Your files are not uploaded anywhere.
 
 It needs a computer with an up-to-date browser and about 8 GB of memory. If the browser runs out of memory, close other tabs and programs, tick "Use less memory" and build again:
-it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.3.1.cue` and `Outrunners 1.3.1.bin`. Unpack them into a folder of their own and
+it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.5.cue` and `Outrunners 1.5.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
-For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.3.1/Outrunners 1.3.1.cue`. A Saroo does not look in folders inside it.
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.5/Outrunners 1.5.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 
@@ -81,15 +81,15 @@ With a Saroo (firmware 0.5 or later), Start in the CD player then goes to the Sa
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.3.1, the version this builds, adds the reset with A, B, C and Start. It works on a real Saturn with a Saroo, up to the Saroo's menu. Going from a race to the title, split screen and the demo race were also tried in Mednafen.
+- Outrunners 1.5, the version this builds: the last test disc runs well on a Japanese Saturn with a Saroo. The flicker near checkpoints is gone there, and Dream Flying plays through the loading screen. In Mednafen, whole races reached the goal at 60Hz and 50Hz, in split screen and with two emulators joined for link play. Not tried: a real 50Hz Saturn.
+- Outrunners 1.3.1 adds the reset with A, B, C and Start. It works on a real Saturn with a Saroo, up to the Saroo's menu. Going from a race to the title, split screen and the demo race were also tried in Mednafen.
 - Outrunners 1.3: the right speed on 50Hz consoles, analog controllers, gear buttons to choose, the poses at the car selection, and corrections to the view when speeding up, the traffic,
   the CHECKPOINT call and the grass in Switzerland and Germany. A test disc made on the web page
   runs well on a Japanese Saturn with a Saroo. Two later corrections, to the world map after an unfinished fifth stage and to the announcer in link play, were tried in Mednafen only, and so was 50Hz.
 - Outrunners 1.2 shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
-- Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on.
-- Link play in Outrunners 1.3.1 does not connect on real Saturns. The web page has an experimental test disc, Outrunners Link Test 3, with a possible fix; both Saturns need it. It has been tried with two emulators joined together, not yet with a real cable.
-  `src/` already has the fix, so a disc made with `build.py` has it too. In Outrunners 1.3.1 the other player sees the yellow car in place of Virtua Formula.
+- Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on. From 1.5 the engines follow the arcade's own sum: with a pedal held from the start all eight cars keep within 0.4% of it over the first 9 seconds.
+- Link play in Outrunners 1.3.1 does not connect on real Saturns. 1.5 has a possible fix, and both Saturns need it. It has been tried with two emulators joined together, one at 50Hz and one at 60Hz, not yet with two Saturns and a real cable.
 - The US and Japan arcade sets give the same pictures, courses and cars as the World set, to the byte, and record the same sounds. A disc made on the web page from the Japan set started in Yabause.
 - The Japan Mega Drive version plays the same songs as the USA one. All nine come out equally long.
   A disc made on the web page from the Japan arcade set, the Japan Mega Drive version and the Europe 32X version started in Yabause, with the same pictures, courses and cars as from the World and USA versions.

@@ -6,9 +6,9 @@ SECTIONS {
   __bss_start = .;
   .bss : { *(.bss .bss.* COMMON) . = ALIGN(4); }
   __bss_end = .;
-  .high 0x060DF000 : { *(.high) *(.high.data) . = ALIGN(4); }     /* 1.BIN */
-  ASSERT(SIZEOF(.high) < 0xD000, "1.BIN runs into the announcer")
+  .high 0x060DE800 : { *(.high) *(.high.data) . = ALIGN(4); }     /* 1.BIN */
+  ASSERT(SIZEOF(.high) < 0xD800, "1.BIN runs into the announcer")
   .far 0x060D8000 (NOLOAD) : { *(.far) }            /* behind the sprite lists and before 1.BIN, main() clears it */
-  ASSERT(SIZEOF(.far) < 0x7000, "too much behind the sprite lists")
+  ASSERT(SIZEOF(.far) < 0x6800, "too much behind the sprite lists")
   ASSERT(__bss_end < 0x06018000, "program runs into the stage data")
 }

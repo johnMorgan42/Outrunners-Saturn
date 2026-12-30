@@ -39,10 +39,12 @@ static int cmd_retry(u16 a, u16 b, u16 c, u16 d)
 }
 
 /* Read sectors of 2048 bytes from a frame address on the disc. */
+static int read_beside(u32 fad, void *dst, int count, void (*progress)(int));
 static int read_sectors(u32 fad, void *dst, int count, void (*progress)(int))
 {
     volatile u32 *d = dst;
     int got = 0, idle = 0, n, i;
+    if (read_beside(fad, dst, count, progress)) return 1;
     if (!cmd_retry(0x48FC, 0, 0, 0)) return 0;                  /* forget old filters and buffers */
     wait(ESEL, 200000);
     if (!cmd_retry(0x6000, 0, 0, 0)) return 0;                  /* 2048-byte sectors */
@@ -84,6 +86,7 @@ int cd_init(void)
 }
 
 static FAR u32 buf[512];                                /* a sector of a folder */
+static FAR struct { char name[12]; u32 lba, size; } known[12];      /* where the files of the last cd_sectors() are: the folder need not be read for each */
 
 /* Find NAME (for example "STAGE0.BIN") in the root folder and load it. Returns its size, 0 on failure. */
 u32 cd_load(const char *name, void *dst, void (*progress)(int done))
@@ -92,6 +95,11 @@ u32 cd_load(const char *name, void *dst, void (*progress)(int done))
     u32 lba, size, dir, dir_end;
     int i, len = 0;
     while (name[len]) len++;
+    for (i = 0; i < 12; i++) {
+        int k = 0;
+        while (k < len && known[i].name[k] == name[k]) k++;
+        if (k == len && !known[i].name[k]) return read_sectors(150 + known[i].lba, dst, (known[i].size + 2047) >> 11, progress) ? known[i].size : 0;
+    }
     if (!read_sectors(150 + 16, buf, 1, 0)) return 0;
     dir = b[162] << 24 | b[163] << 16 | b[164] << 8 | b[165];
     dir_end = dir + ((b[170] << 24 | b[171] << 16 | b[172] << 8 | b[173]) + 2047) / 2048;
@@ -114,7 +122,8 @@ __attribute__((optimize("Os"))) int cd_sectors(const char *list)
     const u8 *b = (const u8 *)buf, *e;
     const char *l;
     u32 dir, dir_end;
-    int i, sum = 0;
+    int i, sum = 0, n = 0;
+    for (i = 0; i < 12; i++) known[i].name[0] = 0;
     if (!read_sectors(150 + 16, buf, 1, 0)) return 0;
     dir = b[162] << 24 | b[163] << 16 | b[164] << 8 | b[165];
     dir_end = dir + ((b[170] << 24 | b[171] << 16 | b[172] << 8 | b[173]) + 2047) / 2048;
@@ -123,7 +132,15 @@ __attribute__((optimize("Os"))) int cd_sectors(const char *list)
         for (e = b; e < b + 2048 && e[0]; e += e[0])
             for (l = list; *l; l++) if (*l == '|') {
                 for (i = 0; l[1 + i] == e[33 + i]; i++) ;
-                if (i > 4 && l[1 + i] == '|' && (i == e[32] || e[33 + i] == ';')) sum += ((e[14] << 24 | e[15] << 16 | e[16] << 8 | e[17]) + 2047) >> 11;
+                if (i > 4 && l[1 + i] == '|' && (i == e[32] || e[33 + i] == ';')) {
+                    u32 size = e[14] << 24 | e[15] << 16 | e[16] << 8 | e[17];
+                    sum += (size + 2047) >> 11;
+                    if (n < 12 && i < 12) {
+                        known[n].lba = e[6] << 24 | e[7] << 16 | e[8] << 8 | e[9]; known[n].size = size;
+                        known[n].name[i] = 0; while (i--) known[n].name[i] = e[33 + i];
+                        n++;
+                    }
+                }
             }
     }
     return sum;
@@ -131,7 +148,7 @@ __attribute__((optimize("Os"))) int cd_sectors(const char *list)
 
 /* ---------------------------------------------------------------- loading while the game goes on */
 static FAR struct { u32 at, sectors; } stage_file[120];             /* STAGEnn.BIN and .TEX, PAIRnn.BIN, PARTYn.BIN, SHOWn.BIN, SAYL.BIN, SAYCn.BIN: place and length */
-static struct { u32 fad; volatile u32 *to; int left, idle, last, still, alone; } job;   /* still: for how long nothing has come. alone: the song has to wait */
+static FAR struct { u32 fad; volatile u32 *to; int left, idle, last, still, alone, slack; } job;   /* still: for how long nothing has come. slack: 1 if it is asked twice as often. alone: the song has to wait */
 
 /* Remember where the stage files are, so that no folder has to be read during a race. */
 int cd_index(void)
@@ -191,7 +208,8 @@ static void read_to(int buffer, u32 fad, int count)
 #define QUEUE 160
 #define MORE 130
 #define LOW 24
-static struct { u32 fad, end; int n, on, reading, idle; } song;    /* fad: the next one to be played. n: how many wait. reading: how many there will be */
+#define EARLY_LOW 40                                /* nearly two seconds, when only the song is in a hurry. Much more, and a slow drive does nothing but go back and forth */
+static FAR struct { u32 fad, end; int n, on, reading, idle; } song;    /* fad: the next one to be played. n: how many wait. reading: how many there will be */
 
 static void job_start(void)
 {
@@ -220,7 +238,7 @@ int cd_step(void)
 {
     int n, i;
     if (job.left != job.last) { job.last = job.left; job.still = 0; }
-    else if (job.left && ++job.still > 200) {                   /* over six seconds: the file goes first, the song is silent until it is there */
+    else if (job.left && ++job.still > 200 << job.slack) {                   /* over six seconds: the file goes first, the song is silent until it is there */
         job.still = 0;
         if (song.on) { stream_stop(); song.on = song.reading = 0; job.alone = 1; }
         select(0x48FC, 0, 0, 0);
@@ -230,7 +248,7 @@ int cd_step(void)
     if (!cmd(0x5100, 0, 0, 0) || res[0] & 0x8000) return job.left;
     n = res[3];
     if (n == 0) {
-        if (++job.idle > 150) job_start();                      /* nothing for five seconds: ask again */
+        if (++job.idle > 150 << job.slack) job_start();                      /* nothing for five seconds: ask again */
         return job.left;
     }
     job.idle = 0;
@@ -268,16 +286,15 @@ static void music_from(u32 fad)
 static void song_from(u32 fad)
 {
     stream_stop();
+    if (song.reading) select(0x3000, 0, 0xFF00, 0);             /* what still comes of the song before goes nowhere, or it would be counted as this one's */
     select(0x4800, 0, 1 << 8, 0);
     song.fad = fad; song.end = songs->song[music].end; song.on = 1; song.reading = song.n = 0;
 }
 
-/* Call once per frame: takes what the sound memory has room for, and reads on when the disc is free or the song needs it. */
-static void song_step(void)
+/* Takes what the sound memory has room for. Returns 0 if the disc drive does not say how much waits. */
+static int song_feed(void)
 {
-    u32 next;
-    int n;
-    if (!cmd(0x5100, 0, 1 << 8, 0) || res[0] & 0x8000) return;
+    if (!cmd(0x5100, 0, 1 << 8, 0) || res[0] & 0x8000) return 0;
     if (res[3] != song.n) song.idle = 0;
     song.n = res[3];
     while (song.n && stream_room()) {
@@ -289,12 +306,21 @@ static void song_step(void)
         song.n--; song.reading -= song.reading > 0;
         if (++song.fad >= song.end) song.fad = songs->song[music].start;
     }
+    return 1;
+}
+
+/* Call once per frame: feeds the song, and reads on when the disc is free or the song needs it. */
+static void song_step(void)
+{
+    u32 next;
+    int n;
+    if (!song_feed()) return;
     if (song.reading) {
         if (song.n < song.reading && ++song.idle < 90) return;
         song.reading = 0;
         if (job.left) { job_start(); return; }
     }
-    if (song.n >= (job.left ? LOW : MORE)) return;
+    if (song.n >= (!job.left ? MORE : job.slack ? EARLY_LOW : LOW)) return;
     next = song.fad + song.n;                                   /* what waits may already go round to the start */
     if (next >= song.end) next -= song.end - songs->song[music].start;
     n = QUEUE - song.n;
@@ -302,6 +328,26 @@ static void song_step(void)
     if (job.left) select(0x4800, 0, 0, 0);                         /* the file goes on from here later */
     read_to(1, next, n);
     song.reading = song.n + n; song.idle = 0;
+}
+
+/* Files in one go while a song plays on, from the goal through the loading to the map: the two take turns as in a race. Returns 0 if none plays.
+   The song is fed whatever the file does: a Saroo has everything there at once, so many small reads end one after the other without a wait. */
+static int read_beside(u32 fad, void *dst, int count, void (*progress)(int))
+{
+    if (!song.on) return 0;
+    job.fad = fad; job.left = count; job.to = dst; job.slack = 1; job.still = 0;
+    song_step();                                                /* first of all, if it runs low */
+    job_start();
+    while (job.left) {
+        int left = job.left;
+        while (R16(0x25F80004) & 8) ;                           /* once per field */
+        while (!(R16(0x25F80004) & 8)) ;
+        do { left = job.left; cd_step(); if (song.on && stream_room()) song_feed(); } while (job.left && job.left < left);
+        if (song.on && job.left) song_step();                   /* between two files it would fetch more each time, and the drive go back and forth */
+        if (progress) progress(count - job.left);
+    }
+    job.slack = 0;
+    return 1;
 }
 
 /* A number that is not on the disc: silence. Songs are files that are read ahead, the other pieces are tracks. */

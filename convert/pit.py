@@ -47,7 +47,7 @@ def around(rom, both):
 def install(C, P, cartridge, car, pose, picture_of):
     rom = open(cartridge, "rb").read(); both = people(rom, car); print("people", [len(l) for l in both]); K = ninth.KIND
     x, y = pose(15)[1:]; P.PARKED = dict(enumerate(P.PARKED)); P.PARKED[K] = 160 + x, 222 + y
-    turn, tilt = formula.turn_of(15), formula.TILT + 6; points, faces = car.turned(0); there = around(rom, both)
+    turn, tilt = formula.turn_of(15), formula.tilt_of(15); points, faces = car.turned(0); there = around(rom, both)
     look = dict(tilt=tilt, ground=0); rear = lambda c, side: points[c][:, 2].min() > 1000 and (points[c][:, 0] * (1 - 2 * side)).min() > 650
     def without(off):                                   # the car without the rear wheels of these sides
         f = [g for g in faces if g[3] is None or not any(rear(list(g[2]), s) for s in off)]

@@ -20,7 +20,7 @@ int cd_step(void);
 int cd_left(void);
 void cd_quiet(void);
 
-#define SONGS 39                                    /* in files, read ahead; the other pieces of music are tracks */
+#define SONGS 40                                    /* in files, read ahead; the other pieces of music are tracks */
 int music_init(void);
 void music_play(int n);
 void music_hold(void);
@@ -33,6 +33,7 @@ enum { S_ENGINE, S_ENGINE2, S_BRAKE, S_SLIDE, S_DIRT, S_GO, S_CROWD, S_NEAR, S_C
        S_BIG, S_TUMBLE, S_CABLE, S_TANKER, S_TAXI, S_PICKUP, S_BLUE, S_HORN, S_HORN2, S_OTHERS, S_JUNGLE = 36, S_ELEPHANTS };
 void sound_init(void);
 void sound_play(int id);
+void cheer_step(int fields);
 void sound_engine(const void *file, u32 size);
 void sound_voices(int first, int pan);
 void sound_quiet(void);

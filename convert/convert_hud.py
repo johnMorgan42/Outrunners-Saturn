@@ -8,8 +8,9 @@ After them come the ink tiles: the letters of INK in the arcade's other colours.
 (two tiles for each letter, upper and lower; white, yellow, red, orange), then one set of yellow letters in line with the cells.
 Then the last letter of FINAL STAGE, which shares its cell with the left edge of the clock: two tiles for each tens digit and two without one.
 Last the clock, 3 x 3 tiles for each digit from left to right and down: ten for the tens, then ten for the ones. They need no cells.
+Then the same twenty 18, 12 and 6 dots wide instead of 24: a digit that changes turns round, as in the arcade.
 REFDIR/hud_pal.bin is the arcade's palette memory during a race."""
-import struct, sys
+import os, struct, sys
 sys.path.insert(0, sys.argv[2])
 import numpy as np
 import render_world as W
@@ -83,6 +84,11 @@ for a in clock + [None]:                                    # E in red, with the
     ink += [tile(0, e[:8]), tile(0, e[8:])]
 for x in (7, 1):                                            # the clock's tens and ones: 18 dots apart as in the arcade, and no cell has both
     for a in clock: a = on(3, 3, (a, x, 0)); ink += [tile(4, a[i // 3 * 8:][:8, i % 3 * 8:][:, :8]) for i in range(9)]
+def narrow(a, w):                                           # as the arcade's sprite chip draws it: around the middle of its 24 dots
+    out = np.full((a.shape[0], 24), -1); out[:, 11 - (w - 1) // 2:][:, :w] = a[:, np.arange(w) * 24 // w]; return out
+for wide in (18, 12, 6):                                    # the clock's digits as they turn round
+    for x in (4, -2):
+        for d in range(10): a = on(3, 3, (narrow(part(4042 + d, 0x640), wide), x, 0)); ink += [tile(4, a[i // 3 * 8:][:8, i % 3 * 8:][:, :8]) for i in range(9)]
 for b, a in pics:
     h, w = a.shape[0] // 8, a.shape[1] // 8; table.append((w, h, len(cells), 0))
     for y in range(h):

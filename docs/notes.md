@@ -4,20 +4,115 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
-# Link play before the car selection (for 1.3.2; in Link Test 3)
+# Songs skipped on the loading screen after a race, on a real Saturn with a Saroo (for 1.5; gone on that Saturn with Test 4)
+
+- **What two films of Test 2 show**, their sound compared with the song files: after the goal (Dream Flying) and after Game Over (the race's song) the last 0.37 s, which is the whole ring in sound memory, came again, twice within half a second,
+  while the screen was black and just after. Nothing had been written to the ring for about 0.7 s.
+- **Cause**: read_beside() gave the song its turn only when a read was not finished at the first look, once per field. Looking files up takes some thirty reads of one sector. A Saroo has each one there by then, so the song got no turn at all.
+  An ordinary drive, and Mednafen, are late with nearly every one. stream_room() missed it too: a ring that has been round once more looks like a full one.
+- **Now** the song is fed after everything that is taken from the drive, and before a read begins. menu() feeds it between its long copies. stream_room() remembers how much room there was: if there is less without anything written, it has been
+  round, and the song stops until there is more instead of saying the same again.
+- **For slow drives**: while only files are read, the song is read on when 40 sectors (1.8 s) are left, not 24. With 64, a very slow drive did nothing but go back and forth. In a race it is still 24.
+- **Mednafen with another drive**: in cdb.cpp the sectors a second (150), the time to seek and the 256000 in SeekStart2() were made variable. 4000 sectors a second and 1% of the seek time load the menu in 2 s as the Saroo does, and Test 3 skips
+  there twice, as in the films. Now it does not. Longest time without feeding, of the 22 fields the ring holds: 33 before, 8 now.
+- Tested like that: the goal, Game Over, split screen, 50 Hz, stage changes and the pause at 4000 a second; the goal, Game Over and stage changes at 150; the goal and Game Over at 75 a second with seeks 2 to 3 times as long, where Test 3 was late, too.
+  Loading at the usual speed takes no longer. Not tested: a real Saturn, link play.
+
+# The crowd at the goal cheers for as long as the arcade's (for 1.5; tested in Mednafen only)
+
+- **The arcade** (sound 0x24, logged at the goals of eight other routes and both ends in Kenya, the same at each): once before the line, once on it, and twice, two fields apart, about 6 s after the car stops. One cheer comes in 0.5 to 1 s after
+  its code, holds until 6.6 s and fades by 26 dB a second. Two at once add up. One is 0.8 dB louder than Dream Flying there, two 3.8 dB, and it is loudest where the tune is, 700 to 4,000 Hz.
+- **Before**, the cheer was played at the same moments but was a recording of 2.8 s, so it was over soon after the line.
+- **Now** it is a come-in of 1.1 s and 1.34 s that go round, 36,622 bytes for 42,000. Sound slots 27 and 28 hold it for 390 fields, then the chip fades it. cheer_step() counts; sound_quiet() (pause, leaving the race) fades it at once.
+- **Quieter than the arcade on purpose**: about 3 dB below the song, as before, and about as loud as it when two sound together. At the arcade's level it hides Dream Flying.
+- SOUND.BIN has to be made again, or the program would take the old recording for the new kind: its loop field is where it goes round from.
+
+# A flicker near checkpoints, seen on a real Saturn (for 1.5; gone on that Saturn with Test 2)
+
+- **What a film of 1.3 shows** (Japanese Saturn, one player, San Francisco to Ocean Bridge): dark dots in regular rows across the whole width, about 20 lines high, just above the middle, in one picture or two, right before the old
+  background fades. Emulators do not show it.
+- **Cause, most likely**: turn_start() read 752 colours back from colour memory while the picture was being shown. In Mednafen that takes 21 lines, the height of the band, and comes at the same moment. The chip cannot fetch the
+  picture's colours while the processor uses that memory. Reading disturbs it as writing does (see the name entry).
+- **Now** turn_show() reads them in the blanking, in two halves of 12 lines, so the fade begins four fields later. Nothing else in main.c reads colour memory.
+- **Also**, from before the film: the new background's colours were all written in one step, done 8 lines before the picture (Mednafen). They come in parts of 256 now, done 19 lines before. While a stage changes over, a swap that comes
+  late has 12 lines of the blanking, not 28 (swap_fast). The film shows no fault at that step.
+- Tested in Mednafen with shortened stages, one player and split screen, on the program before the car's heights. With them it is only compiled. Not tested: a real Saturn, 50 Hz, link play. web/program is not built anew.
+
+# Outrunners 1.5, all of it together
+
+- Dream Flying, the speeds of the crowds, no hits from unseen cars (EASY and MEDIUM only), the way into the car selection, the turning clock and link play before the car selection, in one program.
+- **Room** in Test 2: 1148 bytes left in 0.BIN with its variables, 412 in 1.BIN, about 1000 in FAR. For the counts below the program was built with -DCOUNTS, but without ring_mate() and the lines on the pause screen.
+- Tested in Mednafen with the disc's own program: whole races that drive themselves, at 60 Hz (Kenya) and 50 Hz (Ocean Tunnel), split screen (Ocean Tunnel), one that ran out of time, the name entry and a second race after it.
+  DREAM FLYING was compared with SONG39.PCM from the goal to the title: no gap.
+- Pictures late in a whole race, by a program that counts them (pace in main.c): one player none of 15142, split screen 22 of 15425 (1.3.1: none, and 80 of 15168 on another road).
+- Test 2 adds the arcade's pull-away, the car's height on hills, the steeper view at forks and the colours read in the blanking. Again whole races in Mednafen: one player at 60 Hz (2 pictures of 15062 late) and 50 Hz, split screen
+  (22 of 15823 late), and two joined consoles, 50 and 60 Hz, that both reached the goal, first and second. Not tested: a real Saturn.
+- Test 3 adds the longer cheer at the goal. Whole races in Mednafen again: one player at 60 Hz (2 pictures of 15063 late) and 50 Hz, split screen (22 of 15823 late), and link play with both consoles at the goal.
+- Test 4 adds the songs that no longer skip while loading. Whole races in Mednafen again: one player at 60 Hz and 50 Hz, split screen, link play. With a disc as fast as the Saroo, a whole race on Test 3 repeats the song's buffer twice on the loading screen after the goal; Test 4 repeats nothing, with one player and in split screen.
+- Test 4 runs well on a Japanese Saturn with a Saroo, and Dream Flying no longer skips there. Not tested: link play on two real Saturns, a real 50 Hz Saturn.
+- **The web page** makes 1.5 now: web/program is that of Test 4 to the byte. The tick box for Link Test 3, its program and the converters' OUTRUNNERS_131 are gone. A disc built on it in Chromium (5:10) is Test 4's in 267 of 271 files. The others: the name in the boot header, SONG39.PCM and the cheer in SOUND.BIN, recorded anew and as loud, and TRACKS.BIN. Whole races on it at 60 Hz, 50 Hz and in split screen. 1.5 sends the same packets as Link Test 3 (version 3), without the figures on the screen (-DLINK_TEST in build.py's flags still compiles them).
+
+# The view at forks, as steep as in the arcade (for 1.5)
+
+- Logged in MAME (0x20910A, 0x209108): around a fork the camera tilts by 248 of 4096 to the circle, 3 every 1/60 s, so in 42 ticks. The port had 138 in 36 ticks. How far it goes back was right already (19 / 128 of ten segments).
+  With it the road, the car's place and the sky's height (189 * tan + 34, also above 340 now) are those of the arcade, and the car's height needs nothing of its own there.
+- The opening stage's sign for west and east comes up and goes down a line every 1/60 s, as logged. At 60 pictures a second it was twice as fast, and stood over the car.
+- Tested in Mednafen: one player at 60 and 50 Hz through all forks of a route, split screen. Not tested with it: link play.
+
+# The car seen from higher or lower on hills (for 1.5)
+
+- **The arcade's rule** (0x78D3): each car has six pictures of every turn, from low behind to high above. Which one: (how far the camera looks down - 176 - the slope of the road under the car) / 48, from 0 to 5, 4096 to the circle.
+  So more of the car's top is seen just over a crest and where the view goes up at a fork, and least on the way down. On a level road it is 1, 1, 2, 2, 2, 1, 4, 3 for the eight cars. The port always showed 0, the lowest, on level roads too.
+- Rule against 22,004 frames logged in MAME: 21,890 the same. The Saturn's own choice against the arcade's (yellow car, opening stage and San Francisco): 98 % the same, the rest one step beside it, for a moment.
+- **Memory**: six heights of a car are too much for picture memory. HILLn.BIN (one player) and HALFn.BIN (split screen) hold them packed in work memory (convert/hills.py, squeeze()), where the car file's pictures lay after they went to picture memory.
+  hill() in main.c unpacks the one that is shown into one of two places in picture memory. At 60 pictures a second the car is unpacked in one picture and the crew in the next: both at once made one picture in 6000 late with the pink car.
+- **Virtua Formula** has six new heights, drawn from its model 3 degrees apart.
+- **Link play**: MATEn.BIN has the other player's car from six heights and three turns; it takes the place of CAR9.BIN and of twin_pictures(). The largest cars have no room for the highest ones, so the next one below stands for them.
+- Not done: the cars driven by the console are always seen as on a level road (no room in picture memory).
+- **Files**: CARn, DUOn, PARTYn, THROWn, SHOWn (0 to 8) and CLOSEn change; HILLn, HALFn, MATEn are new; CAR9 is gone. STAGEnn and PAIRnn stay. 1.BIN is loaded to 0x060DE800 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py).
+- **The web page**: these files do not go with the program of 1.3.1 or of Link Test 3, so web/program has to change to 1.5 together with them.
+- **Room**: about 1.2 KB left in 0.BIN with its variables, 400 bytes in 1.BIN, 1.1 KB in FAR.
+- Tested in Mednafen: one player with all nine cars, crashes with four of them, shortened races to the goal with four, split screen, link play with two emulators, 50 and 60 Hz. One player: no picture late in 6000. Not tested: a real Saturn.
+
+# Pulling away, as fast as in the arcade (for 1.5)
+
+- Compared tick by tick, from GO, in MAME and Mednafen: all eight cars, automatic, accelerator held before GO. The first second was already the same in seven of them, but car 6 was
+  3 % slower off the line, car 3 lost its grip again at half speed (5 % slower after 7 seconds, 10 % after 8), and all were about 8 units a tick short on the way up. Now every car is within 0.4 % of the arcade at each of the first 9 seconds.
+- **The arcade's sum** (0xA163 to 0xA863, decoded): (pull * pedal >> 6) + sin(slope) / 2 - speed^2 / 65536 - 6144, all / 64. That is compared with the car's limits for spinning wheels, replaced by the car's own number while they spin, and
+  half of it, and one more, goes on the speed. net_force() and gain() do just that; before, drag and slope were fitted to recordings. The slope is that of the road under the car, not vpitch, which looks 12 segments ahead.
+- The revs follow the wheels by a third a tick, and by a tenth while the wheels spin (0xA9B2), so the engine sings for longer at the start. With the accelerator held before GO they stand at 0xFF00.
+- The car moved a tick after GO appeared (player 2 did not wait: a tick ahead of player 1). Now both move with GO.
+- **The clock** is counter / 30 rounded down (0xC701), so it leaves 40 just after GO, and shows 0 for the last second. Ours was rounded up and stood on 40 for a second. GO stays for 29 ticks, not 45.
+- Virtua Formula keeps the speeds it had: ninth.py works its pull out again for the new sum. **CAR8.BIN and DUO8.BIN change**, no other file.
+
+# The way into the car selection, and the clock that turns (for 1.5)
+
+- **The way in**: in the arcade the camera stands close to the crowd under WELCOME!, and pulls straight back to the player's car. Logged in MAME: 62 fields still, then 24 back, the letters gone 3 fields before the end.
+  Everything stands on flat ground with the horizon at line 96.5, so how far down a thing's foot is says how far away it is. That is all ring_item() needs to draw the recorded ring from closer (ring.near, 24 to 0), for
+  every car, the ninth too. The sky stands still, as in the arcade. It fits the arcade's sprites to a few percent. The picture changes every other field here, every field in the arcade.
+- WELCOME! (sprites 5628 to 5652, words 0x100 to 0x140) is part 11 of RING.BIN: a letter every 4 fields, five sets of colours that run along them. It lies at HELLO_TEX, behind the flag for link play.
+- It comes after the title's boards, after two consoles have joined, and for player 2 of a split screen, as each player has it in the arcade. A button cuts it short and does nothing else.
+- **The clock**: a digit that changes turns round: 18, 12 and 6 dots wide, gone, 6, 12, 18 and 24, two fields each, and only the digits that change. The arcade does so at the car selection, in the race and from the first
+  picture on. Below 10 it has no zero in front and does not flash, as ours did. hud_clock() keeps this for two clocks (dial). The narrow digits are 540 more tiles behind the others in video memory (0x73680 to 0x77A00).
+- The car selection still has no countdown. The arcade's has 20 seconds.
+- **Room**: 16 bytes more in 0.BIN with its variables and 16 in 1.BIN, as some functions of the menus are compiled for size now and three variables lie in FAR. Together with "no hits from cars that are not on the screen" and the
+  arcade's Dream Flying, 48 and 96 bytes are left.
+- Tested in Mednafen: one player, split screen, two joined consoles, 50 Hz, cutting it short; the clock from 40 to 0, over checkpoints, in split screen, at the name entry (with a test program) and beside FINAL STAGE (only
+  at 40, with a test program). Not tested: a real Saturn, a disc built on the web page.
+
+# Link play before the car selection (for 1.5; in Link Test 3)
 
 - The cable comes first (CALLING), then both go through the menus while they are joined (net_menu, once per field): the top line says which car the other player looks at, has PICKED, or that they are READY. The race
   begins when both are done (WAITING). If the other one goes back or the cable is pulled, the menus go back to WAITING FOR CHALLENGERS! after a second. The packets have another version (3), so Link Test 2 does not join it.
 - From the arcade: the flag with the other's number on the car they took, 12 of 64 fields on, 4 off, 12 on (ring_mate), and JUST A MOMENT PLEASE (sprites 9290 and 9292, part 10 of RING.BIN). Both can take the same
-  car, as in the arcade: a car file has the seven others as rivals, not its own, so twin_pictures() reads another car's file too and puts those three pictures in the place of the first rivals. Virtua Formula has a small file for this, CAR9.BIN (convert_formula.py): straight, turning, turning hard, with the red light at the back on when it brakes.
+  car, as in the arcade: a car file has the seven others as rivals, not its own, so its pictures come from a file of their own, MATEn.BIN (see the hills above).
 - cable_open() took the console's interrupts off and cable_close() put them on again. The next cable_open() then found one waiting, and with a BIOS that does not take it the game stood still. They stay off now until the CD player.
 - Little room is left: about 700 bytes in 0.BIN and 130 in 1.BIN, before Dream Flying.
 - Tested with two Mednafens joined, 50 with 60 Hz: choosing, the same car twice, Virtua Formula twice, both ready and the race, going back and in again, the other one gone. Not tested: real consoles.
 
 # Link play on real consoles (test, not released)
 
-- **On the web page** it is a tick box, off at first: "Outrunners Link Test 3", whose program is web/program/link-test (`python3 web/src/build.py test`). web/program is still that of 1.3.1. The converters leave out for 1.3.1 what it does not have, CAR9.BIN and part 10 of RING.BIN (OUTRUNNERS_131, set in runner.py).
-  Once it is confirmed: take out the tick box (index.html, style.css, app.js, worker.js, runner.py, build.py), OUTRUNNERS_131 and the folder, and build web/program anew.
+- The web page made it with a tick box, "Outrunners Link Test 3", until 1.5.
 
 - **Report**: two real Saturns (PAL and NTSC-J, one with a Saroo, one with a CD-R) with Sega's own cable stay at CALLING THE OTHER ONE, most likely with 1.1. The code for the cable was the same up to 1.3.1.
 - **The cause, measured with Link Test 1 on a real Japanese Saturn**: 32 bytes take 2405 steps of the timer (4.8 us) by interrupts, and by DMA asked by edge, but 1194 by DMA asked by level, which is what the game used. That is
@@ -31,6 +126,43 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - **-DLINK_TEST** shows figures in the lobby and in a race: OUT and IN bytes, OK whole packets, E bytes lost / bytes that made no sense, the last 8 bytes, P the standby register as it was found. OLD and NEW are how long
   32 bytes take to go, in steps of 4.8 us: by DMA (level, edge) and by interrupts. About 2400 is right. That part needs neither a cable nor a second console.
 - Tested with two Mednafens joined, 50 with 60 Hz: finding each other, a race, back to the options and in again, the cable pulled in a race. Mednafen needed the serial port's interrupts and its real speed for this. Not tested: real consoles.
+
+# Speeds of the crowds and animals (for 1.5, not released)
+
+- **Whatever steps through the pictures of a model ran too fast**, at all ten goals and in the races. 0xF30D counts the model's first byte down once in each step of the arcade's game, 1/30 s; here it was taken for 1/60 s, and halves were
+  rounded down. Read from the arcade's memory in MAME (object + 0x40 is the picture) at the end of a whole race to each goal, in screen refreshes at 60 Hz for one picture:
+
+  | At the goals | Arcade and now | 1.3.1 |
+  |---|---|---|
+  | Crowds at every checkpoint and goal (0xA8), beside the road (0x72), China (0x182, 0x184), Kenya (0x256), part of Russia (0x241) | 8 | 4 |
+  | Japan (0x192), Switzerland (0x178) | 6 | 2 |
+  | The rest of Russia (0x242) | 16 | 8 |
+  | What crosses behind: Australia (0x230), Ocean Tunnel (0x3A2) | 6 | 3 |
+  | Hong Kong (0x3A3) | 12 | 6 |
+  | Northern Europe (0x3A0), Spain (0x3A4, 0x3A5) | 8 | 4 |
+
+- How: waving_model() in convert.py gives an object the arcade's count itself (one of 8 is stored as each picture twice with 4), and draw_mover() no longer doubles the time. Things that run in the traffic lists have their count in the last byte
+  of VView: cyclists 8 refreshes (they had 4), the other animal in Kenya (0x71) 6 (4), elephants, camels and reindeer 4 as before. Animals that cross or walk along the road (0x12BAE, 0x12CAA, 0x12DB7, 0x12EA2) were twice too fast too.
+- How far they walk in a step (22) was right. So are the lights that change colour, one step for each entry.
+- STAGEnn.BIN and PAIRnn.BIN are different. An older program can use them, but needs the new src/main.c for what crosses and for the cyclists. web/program has not been built anew.
+- Room: 0.BIN, 1.BIN, .bss and .far are as long as before.
+- Tested in Mednafen: the crowds at all ten goals at 60 and 50 Hz (30 steps a second in both), Russia and Kenya in split screen, by comparing each picture with the one before. The cyclists were seen, but they and what crosses were not timed there.
+  Not tested: a real Saturn, link play.
+
+# After 1.3.1, not released
+
+- **DREAM FLYING from the goal on.** The arcade plays its music code 0x10 when the car crosses the goal, shows the name, and lets it play through the finish scene, the map and the name entry; code 0x1E ends it as
+  the best times come (logged in MAME, two finished races; 0x0B, MEANING OF THE LIGHT, is only for the map after GAME OVER). Here the race's song went on to the end of the scene, and the map and the name entry always had 0x0B.
+  Now it is SONG39.PCM (T_GOAL; M10 in record.py, convert_radio.py: a round of 23.700 s, six of them) and line 20 of ticker.bin. In split screen it starts with the first car at the goal. L and R change nothing after that.
+  The sound test calls it DREAM FLYING, ARCADE. The Mega Drive's DREAM FLYING is still choice 14.
+- **GAME OVER** no longer stops the song, as in the arcade; it plays until the map's music begins.
+- **A song plays on while menu() loads** (song_stays): read_beside() in cd.c lets files and the song take turns, as in a race. cd_sectors() remembers where the files of its list are, so cd_load() does not look through the folder for
+  each one. From the end of the scene to the map: 16 s in Mednafen, 21 s in 1.3.1.
+- **A new song while the one before was still being read** got up to two sectors of the old one, and skipped as many of its own seven seconds later (90 ms). song_from() disconnects the drive first.
+- Tested in Mednafen, with the sound recorded and compared with the song files by program: one player and split screen from just before the goal to the best times, no clock left on the first stage, TITLE SCREEN in the pause after the goal,
+  the Mega Radio Station before the goal, quick song changes at the start, the sound test. The web page's jobs for SONG39.PCM and ticker.bin ran in Chromium. A whole race that drove itself to Kenya, and one that ran out of time in Hong Kong, too.
+  Not tested: a real Saturn, MiSTer, link play, 50 Hz.
+- Left: 1368 bytes in 0.BIN and 424 in 1.BIN.
 
 # Outrunners 1.3
 
@@ -369,7 +501,7 @@ New in OUTRUN35
 - South America, Niagara Falls, Ocean Tunnel, France and Mediterranean keep their scenery up to the rocky tunnel mouth past the fork.
 
 Clock: ARCADE is the arcade's own time, and it keeps counting on the road between stages, so a few crashes can end the race.
-EASY stops the clock on those linking roads. MEDIUM (since 1.2) runs it at half speed there.
+EASY stops the clock on those linking roads. MEDIUM (since 1.2) runs it at half speed there. With these two, cars that are not on your screen cannot hit you.
 
 Each race is the opening stage and five more (the arcade counts those as stages 1 to 5), with a fork at the end of all
 but the last. Keep left or right there to choose the road. The screen names both.
@@ -406,6 +538,19 @@ Any button goes back to the title. A race with any auto-drive in it does not cou
 
 After a race, finished or not, the map shows the way you took: first close up, with your car driving past the landmarks, then the
 whole world. Any button skips it.
+
+## New in 1.5: no hits from cars that are not on the screen
+- Traffic drives on at 33000 to 45000 (the player's top speed is 62000), so after a stop or a crash the vehicles you have passed come from behind. They reach the car within a
+  tick or two of coming into view, and hit it. The arcade does the same: 0x138EB tests a vehicle against the car (0x1262A) from 8 segments behind it on, seen or not.
+- With the ARCADE clock it stays that way, for rivals and the other player too. What follows is for the EASY and MEDIUM clocks. all_seen is the switch.
+- Over the cable each console tells the other whether its clock is one of these (F_KIND), and both spare their player if either is. Discs before this one do not tell.
+- Now a vehicle only hits a player if it was in that player's last picture, and was first seen clear of the car (Vehicle.seen, crash_check). One that comes from behind passes
+  through and is solid again once it is clear of the car.
+- Rivals, the other player in split screen and the one over the cable: each player only feels a car that is in their own picture. A player who drives into the back of another
+  is slowed, the one in front feels nothing unless they see it.
+- Those cars used to vanish as soon as they were an eighth larger than the player's own, 21 units behind it. They now stay until 64 behind, like traffic (0x1800 in draw_rival, draw_foe).
+- To make room, some variables moved from the main program's memory to FAR.
+- Checked in Mednafen, and in two joined ones for the cable, not on a real Saturn. No picture came later than before.
 
 ## New in 1.3: car view, CHECKPOINT call and traffic
 - Until 1.2 the car rose at full size when it sped up hard and hid the road ahead. Now it gets smaller, as in the arcade. view_back(), drive_force().
@@ -638,8 +783,8 @@ whole world. Any button skips it.
   entering either stage 1, 1020 on entering stage 2,
   930 stage 3 and 1200 stages 4 and 5 (counted as in the table above).
 - Gears: ratio lists at 0xB08C (pointers 0xB04C), engine pull by speed at 0xB100 (pointers 0xB0C0), per car, automatic then
-  manual. Gear at 0x209062, revs at 0x209070, speed at 0x209074. Drag and slope are fitted to recorded runs of the yellow car,
-  because I did not decode that part, and the rivals use the same drag. Wheelspin limits are per car (pointers 0xADCC).
+  manual. Gear at 0x209062, revs at 0x209070, speed at 0x209074. Drag and slope: see net_force() in main.c.
+  Wheelspin limits are per car (pointers 0xADCC).
 - Crashes: state 5 at 0x7D1B, table pointers per car at 0x804A, 32 rows of 16 bytes chosen by the force of the hit.
 - Cars: index 0 to 7 at 0x209060. Rear-view pictures at 0x926C, colours at 0x9510 (both per car). Linked racers are
   listed at 0x208308 and drawn from 0x974C.
@@ -681,7 +826,7 @@ whole world. Any button skips it.
   jump.sh N goes to stage N straight after the opening stage (paths inside are from the test machine).
 
 ## Stage files
-Things that move have one byte with their scale (bits 0-1), pictures less one (2-4) and 1/60 s for each picture (5-7).
+Things that move have one byte with their scale (bits 0-1), pictures less one (2-4) and 1/30 s for each picture (5-7).
 RING.BIN (car selection, made by convert_ring.py) loads at 0x00240000 behind MENU.BIN. ref/menu/ring.npz is the recording it is made from:
 every sprite of a full turn each way, by capture/cap_sel4.lua with pk.py and mkring.py.
 BOARD.BIN (the two gear boards, made by convert_board.py from ref/menu/board.npz, recorded with capture/tm.lua and mkboard.py) loads at 0x0022B000.
@@ -697,7 +842,7 @@ title, made by convert_title.py from ref/menu/title.npz. The recording was made 
 DUO0.BIN to DUO7.BIN (split screen: car files at half size, without rivals, all with room for the same bytes of pictures) load at 0x06094000 and 0x060A4000.
 PAIRnn.BIN (split screen, made by convert_two.py) takes the place of STAGEnn.TEX. It holds all pictures of a stage, the largest at half
 size, and they all stay in VDP1 memory, because the players may be anywhere.
-CAR0.BIN to CAR7.BIN (the player's car, the seven rivals and the crash table): the chosen one loads at 0x06094000.
+CAR0.BIN to CAR7.BIN (the player's car in a crash, the seven rivals and the crash table): the chosen one loads at 0x06094000, and HILLn.BIN (the car driving) where its pictures were.
 SHOW0.BIN to SHOW7.BIN (finish scenes for split screen, half size, made by convert_show.py) load at 0x002CE800 and 0x002E6800.
 PARTY0.BIN to PARTY7.BIN (finish scenes, made by convert_party.py) load at 0x002CE800 with the last stage. Their pictures replace those of
 tumbling and of the rivals after the finish.

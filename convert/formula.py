@@ -136,6 +136,7 @@ def cut(v, mid):
 
 
 HOME = about(1, 180)                                        # seen from behind
+STEP = 3                                                    # degrees from one height to the next, so that the car grows as the arcade's do (45 rows to 71)
 FOOT = 8                                                    # rows from the middle of the view down to the arcade's zero, see cut()
 
 
@@ -144,10 +145,13 @@ def turn_of(n):
     return about(1, -(YAW[n & 7] if n < 48 else YAW[n - 40])) @ HOME
 
 
+def tilt_of(n): return TILT + (STEP * (n >> 3) if n < 48 else 0)
+
+
 def pose(car, n, look=0, tilt=None, **more):
     """tilt: another height to look from than the arcade's for this picture"""
     points, faces = car.turned(look)
-    if tilt is None: tilt = TILT + (6 * (n >> 3) if n < 48 else 0)
+    if tilt is None: tilt = tilt_of(n)
     v = draw(points, faces, turn_of(n), tilt=tilt, ground=None if n >= 52 else 0, pivot=MIDDLE if n >= 52 else 0, **more)
     h, w = v.shape
     return cut(v, (w // 2, h // 2 + FOOT))
