@@ -2801,9 +2801,7 @@ enum { TURN_OUT = 14, TURN_BLEND = 56, TURN_PART = 256, TURN_BYTES = 12288 };
 
 SMALL static void turn_start(void)
 {
-    int i;
-    for (i = 0; i < ROAD_COLOURS; i++) shade[i] = R16(VDP2_CRAM + i * 2);
-    turn.t = 1; turn.off = turn.done = turn.key = 0; turn.at = ROAD_TILES;
+    turn.t = -2; turn.off = turn.done = turn.key = 0; turn.at = ROAD_TILES;
 }
 
 static u32 blend(u32 p, u32 q, int t)
@@ -2816,7 +2814,7 @@ COLD static void turn_step(void)
 {
     const u16 *pal = SECT(cram);
     int i, t = turn.t * 32 / TURN_BLEND;
-    if (!turn.t) return;
+    if (turn.t <= 0) return;
     if (t > 32) t = 32;
     mix.first = mix.first + TURN_PART >= ROAD_COLOURS ? 0 : mix.first + TURN_PART;
     mix.count = ROAD_COLOURS - mix.first < TURN_PART ? ROAD_COLOURS - mix.first : TURN_PART;
@@ -2841,6 +2839,12 @@ COLD static void turn_show(const View *v)                /* during blanking */
     const u16 *sky = SECT(sky), *pal = SECT(cram);
     int i, t = turn.t * 32 / TURN_BLEND, ratio;
     if (!turn.t) return;
+    if (turn.t < 0) {                               /* first the colours as they are now, in two halves. Read while a picture is shown, they leave dark dots in it on a real console */
+        for (i = ROAD_COLOURS / 2; i--; ) shade[turn.key + i] = R16(VDP2_CRAM + (turn.key + i) * 2);
+        turn.key += ROAD_COLOURS / 2;
+        if (!++turn.t) { turn.t = 1; turn.key = 0; }
+        return;
+    }
     if (t > 32) t = 32;
     for (i = 0; i < mix.count; i++) R16(VDP2_CRAM + (mix.first + i) * 2) = mix.colour[i];
     for (i = 0; i < 224; i++) {

@@ -4,16 +4,16 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
-# A flicker near checkpoints, seen on a real Saturn (cause not proven)
+# A flicker near checkpoints, seen on a real Saturn (for 1.5; the fix has not run on one yet)
 
-- Seen in the top half of the picture, with one player, near a checkpoint or while the next stage loads. Mednafen does not show it.
-- Measured in Mednafen (one player, automatic, stages cut short with -DHOP): from the checkpoint to the new stage every write to colour memory is done before the picture begins. The closest is the one step in which the new
-  background's colours were all written at once (turn_show): done 8 lines before the picture, after about 30 lines of work. A console about a quarter slower than the emulator would still be writing in the first lines, once for each stage.
-  Colours that change in the picture showed as a flickering line at the name entry. That this is the flicker near checkpoints is a guess, and it would explain the top lines better than the whole top half.
-- **Now** those colours come in parts of 256, while the background is still hidden: done 19 lines before the picture. While a stage changes over, a swap that comes late has 12 lines of the blanking, not 28 (swap_fast).
-  The new background comes a few pictures later. If the console is late just then, a picture stays one field longer instead.
-- **Room**: job (cd.c) and seven small variables lie in FAR now. 16 bytes are left in 0.BIN with its variables, 1.BIN is as long as before.
-- Not tested: a real Saturn, 50 Hz, link play. No disc file changes but 0.BIN and 1.BIN. web/program is not built anew.
+- **What a film of 1.3 shows** (Japanese Saturn, one player, San Francisco to Ocean Bridge): dark dots in regular rows across the whole width, about 20 lines high, just above the middle, in one picture or two, right before the old
+  background fades. Emulators do not show it.
+- **Cause, most likely**: turn_start() read 752 colours back from colour memory while the picture was being shown. In Mednafen that takes 21 lines, the height of the band, and comes at the same moment. The chip cannot fetch the
+  picture's colours while the processor uses that memory. Reading disturbs it as writing does (see the name entry).
+- **Now** turn_show() reads them in the blanking, in two halves of 12 lines, so the fade begins four fields later. Nothing else in main.c reads colour memory.
+- **Also**, from before the film: the new background's colours were all written in one step, done 8 lines before the picture (Mednafen). They come in parts of 256 now, done 19 lines before. While a stage changes over, a swap that comes
+  late has 12 lines of the blanking, not 28 (swap_fast). The film shows no fault at that step.
+- Tested in Mednafen with shortened stages, one player and split screen, on the program before the car's heights. With them it is only compiled. Not tested: a real Saturn, 50 Hz, link play. web/program is not built anew.
 
 # Outrunners 1.5, all of it together (test disc, not released)
 
