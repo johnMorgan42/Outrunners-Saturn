@@ -10,6 +10,7 @@ Writes OUTDIR/RING.BIN, big endian. u32 where each part starts:
  2 a byte for each: the picture 8 ticks later          6 lettering: u32 to a list that blinks, u32 to 8 lists of 8 ticks
  3 144 x u32: lists of the ring, one for each step     7 pixels and colours   8 bytes of them
  9 144 x u16: how far the sky is moved, 0 to 1023
+10 JUST A MOMENT and PLEASE for link play: 16 colours, then 216 x 21 and 96 x 21 pixels of 4 bits, each filled up to 8 bytes
 A list is u16 count and items {u8 picture, u8 flags, s16 x, s16 y, u16 w, u16 h}. Flags: 1 turned over left to right; 2 moves
 by itself: x, y are the middle of its foot and w its scale (256 = 1), otherwise the top left corner.
 """
@@ -171,11 +172,21 @@ for i, word, cmd in keys:
     infos += struct.pack(">IIHH", len(tex), la, p.shape[1], p.shape[0]); tex.extend((p[:, ::2] << 4 | p[:, 1::2]).tobytes())
 assert len(keys) < 256, len(keys)
 tex.extend(b"\0" * (-len(tex) % 32))
-out = bytearray(40)
+
+# what the arcade shows a player who is done while the other one still chooses
+v = np.fromfile(f"{sys.argv[3]}/hud_pal.bin", "<u2").astype(int)[0x4000:0x8000]
+INK = np.stack([v >> 12 & 1 | v << 1 & 30, v >> 13 & 1 | v >> 3 & 30, v >> 14 & 1 | v >> 7 & 30], -1).astype(np.uint8) * 8
+moment = [np.array(rom.part(0x34, i, 0x16C0, INK)).astype(int) for i in (9290, 9292)]; assert [a.shape[:2] for a in moment] == [(21, 216), (21, 96)]
+moment = [np.where(a[..., 3] == 0, 0, 0x8000 | np.where(a[..., 3] == 110, 0, a[..., 0] >> 3 | a[..., 1] >> 3 << 5 | a[..., 2] >> 3 << 10)) for a in moment]
+inks = sorted(set(np.concatenate([a.ravel() for a in moment]).tolist()) | {0}); assert len(inks) < 16
+dots = [np.searchsorted(inks, a).astype("u1") for a in moment]
+moment = struct.pack(">16H", *(inks + [0] * 16)[:16]) + b"".join((lambda b: b + b"\0" * (-len(b) % 8))((a[:, ::2] << 4 | a[:, 1::2]).tobytes()) for a in dots)
+
+out = bytearray(44)
 def put(b): out.extend(b"\0" * (-len(out) % 4)); a = len(out); out.extend(b); return a
 def many(ls): a = [put(l) for l in ls]; return put(struct.pack(f">{len(a)}I", *a))
-parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes())]
-out[:40] = struct.pack(">10I", *parts)
+parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes()), put(moment)]
+out[:44] = struct.pack(">11I", *parts)
 assert len(tex) <= 0x52260 and len(out) <= 0xA2000, (len(tex), len(out))
 open(f"{sys.argv[4]}/RING.BIN", "wb").write(out)
 print("ring: pictures", len(keys), "bytes", len(tex), "crowd", len(follow), "file", len(out), "most at once", max(struct.unpack(">H", l[:2])[0] for l in ring))

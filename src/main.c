@@ -496,6 +496,7 @@ static int chosen, chosen2;                         /* the players' cars */
 static int mate = -1;                               /* which rival; -1 = not linked */
 #define linked (mate >= 0)
 #define AWAY (-1000 << 15)
+extern const struct { u16 colours[CARS_ALL][16]; u32 dot[2][200]; } flag_data;       /* convert_number.py */
 static FAR struct {
     Packet in, out;
     int guest, running, quiet, heard, said;         /* running: the other one is in the race too; quiet: ticks since a packet came */
@@ -771,7 +772,8 @@ COLD static void net_join(u32 seed)
     cable_open();
 }
 
-#define NET_TAKEN (net.joined && net.in.flags & F_PICKED && net.in.by == chosen)      /* the other one has this car */
+#define NET_TAKES (net.joined && net.in.flags & F_PICKED)       /* the other one has taken a car */
+#define NET_TAKEN (NET_TAKES && net.in.by == chosen)      /* the other one has this car */
 /* Once per field: listen and tell. The top line says what the other player does. */
 static const char *const car_name[9];
 COLD static void net_menu(void)
@@ -1921,7 +1923,6 @@ SMALL static void ticker_draw(void)
 
 /* While the view flies up to the car before the start, a flag with its number stands on it, always of the same size (0x33A32 in the arcade
    program has its colours). It shares the room of the song names too. */
-extern const struct { u16 colours[CARS_ALL][16]; u32 dot[2][200]; } flag_data;
 #define FLAG(n) (TICKER + 0x380 * (n))
 SMALL static void flag_load(void)
 {
@@ -3106,7 +3107,7 @@ static void clear_rows(int from, int to) { for (; from <= to; from++) hud_print(
 #define RING(n) ((const void *)(RING_MEM + RING_AT[n]))
 #define RING_LIST(n, i) ((const u16 *)(RING_MEM + ((const u32 *)RING(n))[i]))
 typedef struct { u8 pic, flags; s16 x, y; u16 w, h; } RingItem;
-static FAR struct { u8 crowd[256]; int step, x, y, old_x, old_y, asked, lists, since, t, walk, left, lift; } ring;
+static FAR struct { u8 crowd[256]; int step, x, y, old_x, old_y, asked, lists, since, t, walk, left, lift, waiting; } ring;
 
 #define CLOSE_TEX 0x56260                           /* behind the pictures of the ring */
 /* BOARD.BIN, between MENU.BIN and RING.BIN: automatic or manual, two boards that come down behind the car (convert_board.py) */
@@ -3115,6 +3116,8 @@ static struct { int on, t, step, away, posing, manual; } board;     /* step: of 
 /* POSE.BIN, behind the best times' pictures (STILL_FILE): once the gears are chosen both boards slide aside, and two people stand beside the car (convert_pose.py) */
 #define POSE_MEM (STAGE_MEM + 0x63800)
 #define POSE_TEX (CLOSE_TEX + ((const u32 *)BOARD_MEM)[1])
+#define MATE_TEX 0x70000                            /* behind the poses: words for link play, and a flag */
+#define MATE_FLAG (MATE_TEX + 0xD00)
 #define POSE_TIME 63                                /* fields before the options come */
 #define SLIDE 20                                    /* fields that takes, 8 dots in each, as in the arcade */
 
@@ -3130,6 +3133,8 @@ SMALL static void ring_open(int to)
     VDP2(0x28) = 0x001A;                            /* 1024 x 256 */
     copy32(VDP1_VRAM + CLOSE_TEX, (const u8 *)BOARD_MEM + *(const u32 *)BOARD_MEM, ((const u32 *)BOARD_MEM)[1]);
     copy32(VDP1_VRAM + POSE_TEX, (const u8 *)POSE_MEM + *(const u32 *)POSE_MEM, ((const u32 *)POSE_MEM)[1]);
+    copy32(VDP1_VRAM + MATE_TEX, RING(10), 3312);
+    copy32(VDP1_VRAM + MATE_FLAG, flag_data.dot[!net.guest], 800);
     ring.step = to * 16; ring.walk = -1; ring.lift = ring.t = ring.lists = ring.asked = ring.since = 0;
 }
 
@@ -3210,6 +3215,32 @@ SMALL static void board_draw(int gears, int who)
     }
 }
 
+/* Link play: the arcade's flag, with the other player's number, on the car they have taken, and JUST A MOMENT PLEASE for the one who is done. The
+   nine cars are the last nine of the list, not always in the same order: AT is where one stands at each sixteenth step from the front. */
+COLD static void ring_mate(void)
+{
+    static const s16 at[10][2] = { { 161, 218 }, { 326, 185 }, { 313, 150 }, { 251, 136 }, { 187, 131 }, { 126, 139 }, { 63, 136 }, { 11, 155 }, { -3, 187 }, { 161, 218 } };
+    const u16 *l = RING_LIST(3, ring.step);
+    const RingItem *r = (const RingItem *)(l + 1 + 5 * (*l - 9)), *best = r;
+    int by = net.in.by < CARS_ALL ? net.in.by : 0, turn = by * 16 - ring.step, k, f, i, x, y, least = 999, t = ring.t & 63;
+    Tex p = { 32, 0, 216, 21 };
+    if (ring.waiting && ring.t % 60 < 40) {
+        menu_sprite(&p, MATE_TEX, 48, 92, 216, 21, 0);
+        p.addr = 32 + 2272; p.w = 96; menu_sprite(&p, MATE_TEX, 181, 116, 96, 21, 0);
+    }
+    if (!NET_TAKES || t > 27 || (t > 11 && t < 16) || (board.on && !board.posing)) return;       /* the boards hide the cars */
+    if (turn < 0) turn += RING_STEPS;
+    k = turn >> 4; f = turn & 15;
+    x = at[k][0] + ((at[k + 1][0] - at[k][0]) * f >> 4); y = at[k][1] + ((at[k + 1][1] - at[k][1]) * f >> 4);
+    for (i = 0; i < 9; i++, r++) {
+        int dx = r->x + (r->w >> 1) - x, dy = r->y + r->h - y, d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+        if (d < least) { least = d; best = r; }
+    }
+    copy32(VDP1_VRAM + MATE_FLAG + 800, flag_data.colours[by], 32);
+    p.addr = 0; p.lut = 800; p.w = p.h = 40;
+    menu_sprite(&p, MATE_FLAG, best->x + (best->w >> 1), best->y + (best->h >> 3) - 39, 40, 40, 0);
+}
+
 /* One field: turns towards car TO, and makes a new list every other field once the last one is drawn */
 SMALL static void ring_step(int to)
 {
@@ -3237,6 +3268,7 @@ SMALL static void ring_step(int to)
     ring_list(RING_LIST(3, ring.step));
     ring_driver(ring.walk < 0 ? 98 + (ring.t >> 3 & 1) : ring.walk + (ring.left ? 48 : 0));
     }
+    if (net.joined) ring_mate();
     if (!board.posing) ring_list(RING_LIST(6, 1 + (ring.t >> 3 & 7)));
     ring.lift = 0;
     if (ring.t % 40 < 22 && !board.on) {
@@ -3970,6 +4002,7 @@ SMALL static void menu(int songs)
         i = at == NAMING || at == ROUTES ? T_MAP : want != 3 && at != MODE && at != CALLING ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
         if (i != playing && songs) music_play(playing = i);
         board.on = at >= GEARS && at != SECOND; board.posing = board.on && at != GEARS; board.manual = second ? manual2 : manual;
+        ring.waiting = at == WAITING;
         if (want == 3) ring_step(who_picks);
         if (want == 0) title_step(at == TITLE ? 1 : at == MODE ? 2 : 0);
         if (want == 4) still_record();
@@ -4062,12 +4095,11 @@ SMALL static void menu(int songs)
             if (calls > 30) { net.joined = 1; at = CARS; dim = 0; welcome = 90; clear_rows(6, 22); }     /* so the other surely hears of it */
             else if (now & P_B) { cable_close(); at = MODE; dim = 0; mode.wait = 4; clear_rows(6, 22); }
         } else if (at == WAITING) {
-            hud_print(8, 12, t % 60 < 40 ? "JUST A MOMENT PLEASE" : "                    ");
-            hud_print(8, 17, "B: BACK");
+            hud_print(3, 26, "B: BACK");
             if (now & (P_START | P_A | P_C)) { say_stop(); talk = net.talk = 0; }
             calls = !talk && (net.in.flags & (F_HEARD | F_TALK | F_READY)) == (F_HEARD | F_READY) ? calls + 1 : 0;      /* both announcers finish */
             if (calls > 15) break;
-            if (now & P_B && !calls) { at = OPTIONS; clear_rows(6, 22); }
+            if (now & P_B && !calls) { at = OPTIONS; dim = 190; clear_rows(6, 26); }
         } else if (at == SOUNDS) {
             if (sound_test(now, songs)) { clear_rows(6, 22); at = OPTIONS; }
         } else if (at == CARS) {
@@ -4116,7 +4148,7 @@ SMALL static void menu(int songs)
             if (row == 6 && now & (P_A | P_C)) { clear_rows(6, 22); at = SOUNDS; test.tune = T_NONE; continue; }
             if ((now & P_START) || (row == 7 && now & (P_A | P_C))) {
                 if (!players) { if (!talk) break; leaving = 1; at = POSE; dim = 0; clear_rows(6, 22); continue; }
-                if (players == 2) { clear_rows(6, 22); at = WAITING; calls = 0; continue; }
+                if (players == 2) { clear_rows(6, 22); at = WAITING; dim = calls = 0; continue; }
                 at = SECOND; second = 1; dim = 0;
                 clear_rows(6, 22);
                 hud_print(10, 1, PICK_CAR); continue;
