@@ -423,13 +423,14 @@ static FAR struct { s32 f, x, y, half, clip; } pt[VIEW_SEGS];
 typedef struct { s16 on, seg, frac, type, side, off, speed, brake, wobble; u8 passed, seen; } Vehicle;    /* frac: 128 = 1 segment */
 static FAR Vehicle veh[MAXVEH];
 static int next_spawn;
-/* Nobody is hit by a car that is not on their screen, unlike in the arcade, where traffic from behind can do it (0x1262A). For each player
+/* With the easy and the medium clock nobody is hit by a car that is not on their screen. With the arcade's clock traffic from behind can do it,
+   as in the arcade (0x1262A): then all count as seen. Over the cable both are spared if either has one of the kinder clocks. For each player
    Vehicle.seen has two bits. DRAWN: it was in the last picture. MET: it has been so since it was clear of the player's car. One that comes from
    behind through the place where the car stands is harmless until it is past. shown: DRAWN for the rivals (bits 0 to 6) and the other player
    (bit 7), who keep off by themselves. */
 #define DRAWN (1 << who)
 #define MET (4 << who)
-static FAR u8 shown[2];
+static FAR u8 shown[2], all_seen;                   /* all_seen: 255 with the arcade's clock, else 0; keep_places() */
 #define FOE_SHOWN 128
 
 /* Crash in progress. As in the arcade, a row of a table picked by the force of the hit gives the
@@ -777,7 +778,7 @@ SMALL static void net_tell(int mode)
     Packet *out = &net.out;
     if (!linked && mode == C_RACE) return;
     out->mode = mode; out->at = car_pos + net.back; out->x = car_x; out->speed = speed; out->end = STAGE_END; out->turn = steer * 9 / 30; out->depth = course[stage].depth;
-    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0) | net.tell;
+    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0) | (easy ? F_KIND : 0) | net.tell;
     out->go = go_wait; out->pauses = net.pauses; out->picks = net.picks; out->sides = net.sides;
     cable_send(out);
 }
@@ -1660,7 +1661,7 @@ SMALL static int draw_spray(const s8 *wheel, int low)
 /* The opening stage's sign for west and east: comes up, stays until the fork and goes down again */
 SMALL static void draw_sign(void)
 {
-    static int up[2];
+    static FAR int up[2];
     const Sprays *s;
     int seg = car_pos >> 15, h;
     const Tex *t;
@@ -1874,7 +1875,7 @@ SMALL static void wild_step(int steps)
 static FAR int place_t[2];                              /* since they changed places, up to 31 */
 SMALL static void act_half(int steps)
 {
-    static int before[2];
+    static FAR int before[2];
     if (tick < 2) { place_t[who] = 31; before[who] = place; }
     else if (place != before[who]) place_t[who] = 0; else if (place_t[who] < 31) place_t[who] += steps;
     if (crash.on && crash.big && crash.frame < 8) { if (act.on != A_CRASH) act.t = 0; act.on = A_CRASH; }
@@ -2187,8 +2188,8 @@ static void draw_frame(View *v)
     if (!who) { clear_off(); list_begin(); }
     if (stage == 26) draw_lights();
     if (!swap_now && link.state != L_STAGE && (!turn.t || turn.done)) draw_marks(vyaw16 >> 6, v->bg_y, top);     /* they belong to the first background */
-    for (i = 0; i < MAXVEH; i++) if (veh[i].on) { veh[i].seen &= ~DRAWN; there[cars++] = &veh[i]; }
-    shown[who] = 0;
+    for (i = 0; i < MAXVEH; i++) if (veh[i].on) { veh[i].seen = (veh[i].seen & ~DRAWN) | all_seen; there[cars++] = &veh[i]; }
+    shown[who] = all_seen;
     for (k = far_segs - 1; k >= 0; k--) {
         int s = first + k, j;
         if (pt[k].f && pt[k].f <= 0x1200 >> two && (link.state >= L_STAGE || two || s < (int)head->nseg))    /* the old stage's list ends there, while its pictures wait */
@@ -2282,6 +2283,7 @@ COLD static void places_moved(int by)                    /* the road is counted 
 COLD static void keep_places(void)
 {
     int i;
+    all_seen = easy || (linked && net.in.flags & F_KIND) ? 0 : 255;
     WAS.pos[0] = car_pos; WAS.pos[1] = foe.car_pos; WAS.x[0] = car_x; WAS.x[1] = foe.car_x; WAS.squat[0] = squat; WAS.squat[1] = foe.squat; WAS.height[0] = crash.height; WAS.height[1] = foe.crash.height;
     pull_was = pull; foe_pull_was = foe.pull; go_was = go_wait;
     for (i = 0; i < MAXVEH; i++) WAS.veh[i] = veh[i].on ? (veh[i].seg << 7) + veh[i].frac : -1 << 24;
@@ -2446,7 +2448,7 @@ SMALL static const char *keys_of(int song)          /* beside the start lights, 
 /* Laid out like the whole screen in the arcade. t: the clock */
 SMALL static void hud_half(int t)
 {
-    static const char *shown[2];
+    static FAR const char *shown[2];
     static const char blank[] = "                                     ", ready[] = "R", go[] = "G", number[] = "N";
     int y = who ? 14 : 0, at = link.state ? link.next : stage, i;
     const char *say = finished && !party_step() ? winner == who + 1 ? "   YOU WIN !" : "   YOU LOSE" : finished ? 0 :
@@ -3357,7 +3359,7 @@ COLD static void ring_show(int scroll)                   /* as blanking begins *
 
 /* The best times; row EDIT is being named, at letter LETTER. */
 /* The world map after a race (convert_map.py): the way you took lights up, road by road. */
-static u8 way[6], way_end, way_goal, way_new;       /* stage at each step, how far it went, to the goal?, to be shown */
+static FAR u8 way[6], way_end, way_goal, way_new;       /* stage at each step, how far it went, to the goal?, to be shown */
 #define MAP_ROADS 80                                /* first colour number of the roads: three each */
 typedef struct { s16 x, y, w, h; u32 at; } MapSign;
 typedef struct {
