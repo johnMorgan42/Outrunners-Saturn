@@ -4,7 +4,7 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
-# The way into the car selection, and the clock that turns (for 1.3.2)
+# The way into the car selection, and the clock that turns (for 1.5)
 
 - **The way in**: in the arcade the camera stands close to the crowd under WELCOME!, and pulls straight back to the player's car. Logged in MAME: 62 fields still, then 24 back, the letters gone 3 fields before the end.
   Everything stands on flat ground with the horizon at line 96.5, so how far down a thing's foot is says how far away it is. That is all ring_item() needs to draw the recorded ring from closer (ring.near, 24 to 0), for
@@ -20,7 +20,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Tested in Mednafen: one player, split screen, two joined consoles, 50 Hz, cutting it short; the clock from 40 to 0, over checkpoints, in split screen, at the name entry (with a test program) and beside FINAL STAGE (only
   at 40, with a test program). Not tested: a real Saturn, a disc built on the web page.
 
-# Link play before the car selection (for 1.3.2; in Link Test 3)
+# Link play before the car selection (for 1.5; in Link Test 3)
 
 - The cable comes first (CALLING), then both go through the menus while they are joined (net_menu, once per field): the top line says which car the other player looks at, has PICKED, or that they are READY. The race
   begins when both are done (WAITING). If the other one goes back or the cable is pulled, the menus go back to WAITING FOR CHALLENGERS! after a second. The packets have another version (3), so Link Test 2 does not join it.
@@ -48,7 +48,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
   32 bytes take to go, in steps of 4.8 us: by DMA (level, edge) and by interrupts. About 2400 is right. That part needs neither a cable nor a second console.
 - Tested with two Mednafens joined, 50 with 60 Hz: finding each other, a race, back to the options and in again, the cable pulled in a race. Mednafen needed the serial port's interrupts and its real speed for this. Not tested: real consoles.
 
-# Speeds of the crowds and animals (for 1.3.2, not released)
+# Speeds of the crowds and animals (for 1.5, not released)
 
 - **Whatever steps through the pictures of a model ran too fast**, at all ten goals and in the races. 0xF30D counts the model's first byte down once in each step of the arcade's game, 1/30 s; here it was taken for 1/60 s, and halves were
   rounded down. Read from the arcade's memory in MAME (object + 0x40 is the picture) at the end of a whole race to each goal, in screen refreshes at 60 Hz for one picture:
@@ -460,7 +460,7 @@ Any button goes back to the title. A race with any auto-drive in it does not cou
 After a race, finished or not, the map shows the way you took: first close up, with your car driving past the landmarks, then the
 whole world. Any button skips it.
 
-## New in 1.3.2: no hits from cars that are not on the screen
+## New in 1.5: no hits from cars that are not on the screen
 - Traffic drives on at 33000 to 45000 (the player's top speed is 62000), so after a stop or a crash the vehicles you have passed come from behind. They reach the car within a
   tick or two of coming into view, and hit it. The arcade does the same: 0x138EB tests a vehicle against the car (0x1262A) from 8 segments behind it on, seen or not.
 - With the ARCADE clock it stays that way, for rivals and the other player too. What follows is for the EASY and MEDIUM clocks. all_seen is the switch.
