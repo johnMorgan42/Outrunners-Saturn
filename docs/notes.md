@@ -369,7 +369,7 @@ New in OUTRUN35
 - South America, Niagara Falls, Ocean Tunnel, France and Mediterranean keep their scenery up to the rocky tunnel mouth past the fork.
 
 Clock: ARCADE is the arcade's own time, and it keeps counting on the road between stages, so a few crashes can end the race.
-EASY stops the clock on those linking roads. MEDIUM (since 1.2) runs it at half speed there.
+EASY stops the clock on those linking roads. MEDIUM (since 1.2) runs it at half speed there. With these two, cars that are not on your screen cannot hit you.
 
 Each race is the opening stage and five more (the arcade counts those as stages 1 to 5), with a fork at the end of all
 but the last. Keep left or right there to choose the road. The screen names both.
@@ -409,8 +409,9 @@ whole world. Any button skips it.
 
 ## New in 1.3.2: no hits from cars that are not on the screen
 - Traffic drives on at 33000 to 45000 (the player's top speed is 62000), so after a stop or a crash the vehicles you have passed come from behind. They reach the car within a
-  tick or two of coming into view, and hit it. The arcade does the same: 0x138EB tests a vehicle against the car (0x1262A) from 8 segments behind it on, seen or not. This is a
-  change from the arcade, asked for because players felt hit by nothing.
+  tick or two of coming into view, and hit it. The arcade does the same: 0x138EB tests a vehicle against the car (0x1262A) from 8 segments behind it on, seen or not.
+- With the ARCADE clock it stays that way, for rivals and the other player too. What follows is for the EASY and MEDIUM clocks. all_seen is the switch.
+- Over the cable each console tells the other whether its clock is one of these (F_KIND), and both spare their player if either is. Discs before this one do not tell.
 - Now a vehicle only hits a player if it was in that player's last picture, and was first seen clear of the car (Vehicle.seen, crash_check). One that comes from behind passes
   through and is solid again once it is clear of the car.
 - Rivals, the other player in split screen and the one over the cable: each player only feels a car that is in their own picture. A player who drives into the back of another
