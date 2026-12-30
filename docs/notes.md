@@ -13,6 +13,17 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Pictures late in a whole race, by a program that counts them (pace in main.c): one player none of 15142, split screen 22 of 15425 (1.3.1: none, and 80 of 15168 on another road).
 - web/program is not that of 1.5 yet: for the release build it anew, and see "On the web page" below for what goes away. The converters' OUTRUNNERS_131 goes with it.
 
+# Pulling away, as fast as in the arcade (for 1.5)
+
+- Compared tick by tick, from GO, in MAME and Mednafen: all eight cars, automatic, accelerator held before GO. The first second was already the same in seven of them, but car 6 was
+  3 % slower off the line, car 3 lost its grip again at half speed (5 % slower after 7 seconds, 10 % after 8), and all were about 8 units a tick short on the way up. Now every car is within 0.4 % of the arcade at each of the first 9 seconds.
+- **The arcade's sum** (0xA163 to 0xA863, decoded): (pull * pedal >> 6) + sin(slope) / 2 - speed^2 / 65536 - 6144, all / 64. That is compared with the car's limits for spinning wheels, replaced by the car's own number while they spin, and
+  half of it, and one more, goes on the speed. net_force() and gain() do just that; before, drag and slope were fitted to recordings. The slope is that of the road under the car, not vpitch, which looks 12 segments ahead.
+- The revs follow the wheels by a third a tick, and by a tenth while the wheels spin (0xA9B2), so the engine sings for longer at the start. With the accelerator held before GO they stand at 0xFF00.
+- The car moved a tick after GO appeared (player 2 did not wait: a tick ahead of player 1). Now both move with GO.
+- **The clock** is counter / 30 rounded down (0xC701), so it leaves 40 just after GO, and shows 0 for the last second. Ours was rounded up and stood on 40 for a second. GO stays for 29 ticks, not 45.
+- Virtua Formula keeps the speeds it had: ninth.py works its pull out again for the new sum. **CAR8.BIN and DUO8.BIN change**, no other file.
+
 # The way into the car selection, and the clock that turns (for 1.5)
 
 - **The way in**: in the arcade the camera stands close to the crowd under WELCOME!, and pulls straight back to the player's car. Logged in MAME: 62 fields still, then 24 back, the letters gone 3 fields before the end.
@@ -713,8 +724,8 @@ whole world. Any button skips it.
   entering either stage 1, 1020 on entering stage 2,
   930 stage 3 and 1200 stages 4 and 5 (counted as in the table above).
 - Gears: ratio lists at 0xB08C (pointers 0xB04C), engine pull by speed at 0xB100 (pointers 0xB0C0), per car, automatic then
-  manual. Gear at 0x209062, revs at 0x209070, speed at 0x209074. Drag and slope are fitted to recorded runs of the yellow car,
-  because I did not decode that part, and the rivals use the same drag. Wheelspin limits are per car (pointers 0xADCC).
+  manual. Gear at 0x209062, revs at 0x209070, speed at 0x209074. Drag and slope: see net_force() in main.c.
+  Wheelspin limits are per car (pointers 0xADCC).
 - Crashes: state 5 at 0x7D1B, table pointers per car at 0x804A, 32 rows of 16 bytes chosen by the force of the hit.
 - Cars: index 0 to 7 at 0x209060. Rear-view pictures at 0x926C, colours at 0x9510 (both per car). Linked racers are
   listed at 0x208308 and drawn from 0x974C.
