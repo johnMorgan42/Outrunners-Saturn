@@ -109,6 +109,7 @@ static void fill32(u32 dst, u32 v, u32 bytes)
 }
 
 static void hud_colours(void);
+static FAR struct { u8 shown, turn; } dial[2][2] __attribute__((aligned(4)));       /* two clocks, tens and ones: the digit + 1, 0: none */
 /* The game counts in 1/300 s, so that it is as fast on a console with 50 fields a second as on one with 60: a field is 6 of them there, not 5,
    and a step of the game (1/30 s) is 10. The timer runs a little slower there, too. */
 #define STEP 10
@@ -117,6 +118,7 @@ static int pal, field = 3500, room = 380;           /* 50 fields? The timer's ti
 SMALL static void video_init(void)
 {
     int i;
+    R32(dial) = R32(&dial[1]) = 0;      /* no digits on the clocks */
     pal = VDP2(0x04) & 1;
     if (pal) { field = 4170; room = 1048; }
     VDP2(0x00) = 0;                                 /* display off while loading */
@@ -232,7 +234,7 @@ static u16 pads[2];
    triggers (0 to 255), which also press L and R when they are far enough down. With the switch at the cross it is an ordinary pad. */
 enum { K_PAD = 0, K_WHEEL = 0x13, K_3D = 0x16 };
 static u8 swapped[2];                               /* a choice in the options, for an ordinary pad: gears on L and R, songs on Y and Z */
-static struct { u8 kind, x, gas, brake; u16 raw; } analog[2];       /* raw: the buttons alone, without the stick */
+static FAR struct { u8 kind, x, gas, brake; u16 raw; } analog[2];       /* raw: the buttons alone, without the stick */
 
 static u8 reset_asked;                              /* A, B, C and Start went down together on one pad, whatever else is held */
 #define RESET (P_A | P_B | P_C | P_START)
@@ -308,7 +310,7 @@ typedef struct { u32 line[224][2], back[224][2]; int bg_x, bg_y, near, far; } Vi
 #define IDLE 900                                    /* 1/60 s the title waits */
 #endif
 static int demo_on;                                 /* nobody plays */
-static struct { int page, hand, said, by; s32 t; u8 keep[7]; } demo
+static FAR struct { int page, hand, said, by; s32 t; u8 keep[7]; } demo
 #ifdef DEMO_FIRST
     = { .by = DEMO_FIRST }
 #endif
@@ -319,7 +321,7 @@ static int rolling(void);
 static u32 party_mem = PARTY_MEM;                   /* where it is: each player has one in split screen */
 static u32 party_done;                              /* the scene at the party: bytes copied so far */
 static const u16 *party_heard;                      /* and the last step whose sound was played */
-static struct { int on, t; u32 done; } act;         /* THROWn.BIN: A_GESTURE, A_CRASH, A_BACK (its room is given back), bytes copied */
+static FAR struct { int on, t; u32 done; } act;         /* THROWn.BIN: A_GESTURE, A_CRASH, A_BACK (its room is given back), bytes copied */
 enum { A_NO, A_GESTURE, A_CRASH, A_BACK };
 static int oy, clip_now, who;                       /* first line of the view being drawn, clip line in force, player at hand */
 #define frame_tab ((View *)0x060D0000)                  /* behind the linking road */
@@ -848,7 +850,7 @@ static void traffic_step(int seg)
 
 /* ------------------------------------------------------------ crashes */
 #define HERE(o) (!((o)->flags & 0x30) || (((o)->flags & 0x30) == 0x30 ? TOUR : link.state && !((o)->flags & 0x20) == !link.right))    /* some stand on one side of the fork only, some only in Saturn Mode */
-static void crash_start(int force, s32 slow, s32 side, int mirror)
+COLD static void crash_start(int force, s32 slow, s32 side, int mirror)
 {
     crash.row = &crash_rows[force > 31 ? 31 : force];
     crash.on = 1; crash.frame = 0; crash.mirror = mirror; crash.big = crash.row->up != 0;
@@ -2075,7 +2077,7 @@ COLD static void draw_place(void)
     }
 }
 
-static void draw_lights(void);
+COLD static void draw_lights(void);
 static int again;                                   /* this step of the game has been drawn before, half a step earlier */
 static void draw_frame(View *v)
 {
@@ -2360,14 +2362,22 @@ SMALL static void hud_gauge(int row)
 }
 
 
-static int clock_tens;                                  /* the digit now on the screen, 10: none */
-SMALL static void hud_clock(int y, int t)               /* 100: dark for a moment */
+static int clock_tens;                                  /* the digit now on the screen, 10: none, or it is turning */
+/* One step of 1/30 s. A digit that changes turns round as in the arcade: 18, 12 and 6 dots wide, gone, and the new one the same way back. */
+SMALL static void hud_clock(int y, int t, int n)
 {
-    int i;
-    clock_tens = t / 10;
-    for (i = 0; i < 18; i++)
-        *HUD_AT(17 + i % 6, y + i / 6) = t == 100 ? HUD_BLANK : (u32)(hud_head + 4)[16 * 4] << 16 |
-            (CLOCK_CHR / 32 + 9 * (i % 6 < 3 ? t / 10 : 10 + t % 10) + i / 6 * 3 + i % 3);
+    int i, j;
+    for (i = 0; i < 2; i++) {
+        int want = i ? t % 10 + 1 : t > 9 ? t / 10 + 1 : 0, k = dial[n][i].turn, at = dial[n][i].shown;
+        if (!k && want == at) continue;
+        k = k ? (k + 1) & 7 : at ? 1 : 4;
+        if (k == 4) at = want;
+        dial[n][i].turn = k; dial[n][i].shown = at;
+        if (!i) clock_tens = k || !at ? 10 : at - 1;
+        if (k == 4) at = 0;
+        if (k > 4) k = 8 - k;
+        for (j = 0; j < 9; j++) HUD_AT(17 + 3 * i, y + j / 3)[j % 3] = at ? (u32)(hud_head + 4)[16 * 4] << 16 | (CLOCK_CHR / 32 + 9 * (at - 1 + 10 * i + 20 * k) + j) : HUD_BLANK;
+    }
 }
 
 SMALL static void hud_forks(int y)
@@ -2412,7 +2422,7 @@ SMALL static const char *keys_of(int song)          /* beside the start lights, 
     return k == K_3D ? "R: GO  L: STOP" : k ? "C: GO  Z: STOP" : "A: GO  B: STOP";
 }
 
-/* Laid out like the whole screen in the arcade. t: the clock, or -1 if it is as before */
+/* Laid out like the whole screen in the arcade. t: the clock */
 SMALL static void hud_half(int t)
 {
     static const char *shown[2];
@@ -2420,7 +2430,7 @@ SMALL static void hud_half(int t)
     int y = who ? 14 : 0, at = link.state ? link.next : stage, i;
     const char *say = finished && !party_step() ? winner == who + 1 ? "   YOU WIN !" : "   YOU LOSE" : finished ? 0 :
         time_up ? "  GAME  OVER" : extended ? " EXTEND TIME " : go_wait > 30 ? number : go_wait ? ready : go_shown ? go : 0;
-    if (t >= 0) hud_clock(y + 1, t);                /* before the stage: its E goes over the clock's edge */
+    hud_clock(y + 1, t, who);                       /* before the stage: its E goes over the clock's edge */
     hud_pic(HUD_AT(1, y + 1), 64, H_STAGE); hud_stage(y + 1, at);
     hud_print(24, y + 1, blank + 23); hud_print(24, y + 1, course[at].name);
     hud_print(28, y + 2, autodrive ? "AUTO DRIVE" : "          ");
@@ -2447,16 +2457,15 @@ COLD static void put_time(char *p, u32 ticks)
 
 SMALL static void hud_update(void)
 {
-    char b[24], *p;
-    static int shown_time = -1;
+    char b[24];
     int t;
+#ifdef DEBUG
+    char *p;
+#endif
     t = lap[0].t && lap[0].t < 183;                 /* the last stage's time stays for 6 seconds, in yellow */
     put_time(b, t ? lap[0].time : tick - lap[0].from);
     if (!two) ink(31, 1, t || finished ? INK_YELLOW : INK_WHITE, b);
-    p = put_num(b, time_left > 99 * 30 ? 99 : (time_left + 29) / 30, 2, ' '); *p = 0;
-    if (time_left < 300 && !finished && (time_left & 8)) { b[0] = b[1] = ' '; }   /* flashes when short */
-    t = b[0] == ' ' && b[1] == ' ' ? 100 : (b[0] == ' ' ? 0 : b[0] - '0') * 10 + b[1] - '0';
-    if (t != shown_time || tick < 2) shown_time = t; else t = -1;
+    t = time_left > 99 * 30 ? 99 : (time_left + 29) / 30;
     if (two) {
         hud_half(t); trade(); hud_half(t); trade();
 #ifdef DEBUG
@@ -2467,7 +2476,7 @@ SMALL static void hud_update(void)
     {   /* laid out as in the arcade: stage, clock, time; gauge */
         int at = link.state ? link.next : stage;
         hud_pic(HUD_AT(1, 1), 64, H_STAGE); hud_pic(HUD_AT(25, 1), 64, H_LAP);
-        if (t >= 0) hud_clock(1, t);
+        hud_clock(1, t, 0);
         hud_stage(1, at);
         hud_gauge(23);
         hud_print(2, 4, "                  "); hud_print(2, 4, course[at].name);
@@ -2949,7 +2958,7 @@ SMALL static void link_step(void)
 }
 
 SMALL static void picture_open(const u8 *p);
-static void menu_sprite(const Tex *t, u32 base, int x, int y, int w, int h, int turned);
+COLD static void menu_sprite(const Tex *t, u32 base, int x, int y, int w, int h, int turned);
 /* ------------------------------------------------------------ while the disc is read */
 /* LOADn.BIN (convert_load.py): the portrait of the player's car with its name, and the small cars that drive below it over the word LOADING */
 #define LOAD_TEX 0x4000
@@ -3077,7 +3086,7 @@ static struct { const u16 *from; int first; } evening;      /* the name entry's 
 
 /* The menus count in 1/60 s. With 50 fields a second, one more is counted after every fifth: it reads no pads and draws nothing. */
 static int menu_more, menu_fields;
-static u16 menu_press(u16 *old)                     /* one field; buttons that went down */
+COLD static u16 menu_press(u16 *old)                     /* one field; buttons that went down */
 {
     u16 pad, now;
     if (menu_more) { menu_more = 0; return 0; }
@@ -3113,7 +3122,7 @@ static void clear_rows(int from, int to) { for (; from <= to; from++) hud_print(
 #define RING(n) ((const void *)(RING_MEM + RING_AT[n]))
 #define RING_LIST(n, i) ((const u16 *)(RING_MEM + ((const u32 *)RING(n))[i]))
 typedef struct { u8 pic, flags; s16 x, y; u16 w, h; } RingItem;
-static FAR struct { u8 crowd[256]; int step, x, y, old_x, old_y, asked, lists, since, t, walk, left, lift, waiting; } ring;
+static FAR struct { u8 crowd[256]; int step, x, y, old_x, old_y, asked, lists, since, t, walk, left, lift, waiting, near; } ring;       /* near: the way in, fields until the view has pulled back to the car */
 
 #define CLOSE_TEX 0x56260                           /* behind the pictures of the ring */
 /* BOARD.BIN, between MENU.BIN and RING.BIN: automatic or manual, two boards that come down behind the car (convert_board.py) */
@@ -3124,6 +3133,8 @@ static struct { int on, t, step, away, posing, manual; } board;     /* step: of 
 #define POSE_TEX (CLOSE_TEX + ((const u32 *)BOARD_MEM)[1])
 #define MATE_TEX 0x70000                            /* behind the poses: words for link play, and a flag */
 #define MATE_FLAG (MATE_TEX + 0xD00)
+#define HELLO_TEX (MATE_FLAG + 832)                 /* and WELCOME! */
+#define HELLO_SIZE 4352
 #define POSE_TIME 63                                /* fields before the options come */
 #define SLIDE 20                                    /* fields that takes, 8 dots in each, as in the arcade */
 
@@ -3141,11 +3152,13 @@ SMALL static void ring_open(int to)
     copy32(VDP1_VRAM + POSE_TEX, (const u8 *)POSE_MEM + *(const u32 *)POSE_MEM, ((const u32 *)POSE_MEM)[1]);
     copy32(VDP1_VRAM + MATE_TEX, RING(10), 3312);
     copy32(VDP1_VRAM + MATE_FLAG, flag_data.dot[!net.guest], 800);
+    copy32(VDP1_VRAM + HELLO_TEX, (const Tex *)RING(11) + 8, HELLO_SIZE);
+    ring.near = 24;
     ring.step = to * 16; ring.walk = -1; ring.lift = ring.t = ring.lists = ring.asked = ring.since = 0;
 }
 
 /* A picture whose data are at BASE in VDP1 memory, x and y at its top left corner */
-static void menu_sprite(const Tex *t, u32 base, int x, int y, int w, int h, int turned)
+COLD static void menu_sprite(const Tex *t, u32 base, int x, int y, int w, int h, int turned)
 {
     Cmd *c;
     if (x > 319 || y > 223 || x + w <= 0 || y + h <= 0) return;
@@ -3153,11 +3166,18 @@ static void menu_sprite(const Tex *t, u32 base, int x, int y, int w, int h, int 
     c->xa = x; c->ya = y; c->xc = x + w - 1; c->yc = y + h - 1;
 }
 
-static void ring_item(const RingItem *r)
+/* On the way in the camera stands closer: what is nearer than it is not seen, the rest is larger. How far down its foot is says how far away it is. */
+COLD static void ring_item(const RingItem *r)
 {
     int n = r->flags & 2 ? ring.crowd[r->pic] : r->pic, x = r->x, y = r->y - ring.lift, w = r->w, h = r->h;
     const Tex *t = (const Tex *)RING(1) + n;
     if (r->flags & 2) { h = t->h * w >> 8; w = t->w * w >> 8; x -= (w - 1) >> 1; y -= h - 1; }
+    if (ring.near) {
+        int k = 8192 - (ring.near * 9 >> 1) * (2 * (y + h) - 193);
+        if (k < 900) return;
+        k = (8192 << 8) / k;
+        x = 160 + ((x - 160) * k >> 8); y = 96 + ((2 * y - 193) * k >> 9); w = w * k >> 8; h = h * k >> 8;
+    }
     menu_sprite(t, 0x4000, x, y, w, h, r->flags & 1);
 }
 
@@ -3193,13 +3213,13 @@ SMALL static int menu_list(void)
 }
 
 
-static void ring_list(const u16 *l)
+COLD static void ring_list(const u16 *l)
 {
     int n = *l++;
     for (; n--; l += 5) ring_item((const RingItem *)l);
 }
 
-SMALL static void board_item(int n, int tone, int x, int up)
+COLD static void board_item(int n, int tone, int x, int up)
 {
     const RingItem *r = (const RingItem *)(BOARD_MEM + 0x600) + n;
     menu_sprite((const Tex *)(BOARD_MEM + 8) + r->pic + tone, CLOSE_TEX, r->x + x, r->y - up, r->w, r->h, r->flags);
@@ -3247,6 +3267,19 @@ COLD static void ring_mate(void)
     menu_sprite(&p, MATE_FLAG, best->x + (best->w >> 1), best->y + (best->h >> 3) - 39, 40, 40, 0);
 }
 
+/* WELCOME!: a letter every four fields, and five colours that run along them */
+COLD static void ring_hello(void)
+{
+    int i, k;
+    for (i = 0; i < 8; i++) {
+        Tex p = ((const Tex *)RING(11))[i];
+        k = ring.t / 2 - 2 * i;
+        if (k < 0) return;
+        k &= 7; if (k > 4) k = 8 - k;
+        menu_sprite((p.lut = 32 * k, &p), HELLO_TEX, ((const Tex *)RING(11))[i].lut, 80 - ((p.h - 1) >> 1), p.w, p.h, 0);
+    }
+}
+
 /* One field: turns towards car TO, and makes a new list every other field once the last one is drawn */
 SMALL static void ring_step(int to)
 {
@@ -3259,6 +3292,7 @@ SMALL static void ring_step(int to)
     else if (ring.walk >= 0 && ++ring.walk >= (ring.left ? 50 : 48)) ring.walk = -1;     /* and comes back */
     if (ring.t & 1) { i = away > 16 || away < -16 ? 2 : 1; ring.step = (ring.step + RING_STEPS + (away > 0 ? i : away < 0 ? -i : 0)) % RING_STEPS; }
     if (!(ring.t & 7)) for (i = 0; i < 256; i++) ring.crowd[i] = ((const u8 *)RING(2))[ring.crowd[i]];
+    if (ring.near && ring.t > 62) ring.near--;
     if (!menu_list()) return;
     ring.x = ((const u16 *)RING(9))[ring.step]; ring.y = 0;
     if (board.on && !(board.posing && away)) {      /* behind the car, which is the last of the list */
@@ -3274,18 +3308,22 @@ SMALL static void ring_step(int to)
     ring_list(RING_LIST(3, ring.step));
     ring_driver(ring.walk < 0 ? 98 + (ring.t >> 3 & 1) : ring.walk + (ring.left ? 48 : 0));
     }
-    if (net.joined) ring_mate();
-    if (!board.posing) ring_list(RING_LIST(6, 1 + (ring.t >> 3 & 7)));
-    ring.lift = 0;
-    if (ring.t % 40 < 22 && !board.on) {
-        ring_list(RING_LIST(6, 0));
-        if (!away || ring.walk > 13) ring_list(RING_LIST(5, to));
+    if (ring.near) {
+        if (ring.near > 3) ring_hello();
+    } else {
+        if (net.joined) ring_mate();
+        if (!board.posing) ring_list(RING_LIST(6, 1 + (ring.t >> 3 & 7)));
+        ring.lift = 0;
+        if (ring.t % 40 < 22 && !board.on) {
+            ring_list(RING_LIST(6, 0));
+            if (!away || ring.walk > 13) ring_list(RING_LIST(5, to));
+        }
     }
     cmd_new(0x8000);
     VDP1(0x02) = 3;
 }
 
-static void ring_show(int scroll)                   /* as blanking begins */
+COLD static void ring_show(int scroll)                   /* as blanking begins */
 {
     if (!ring.asked) return;
     ring.asked = 0;
@@ -3414,12 +3452,12 @@ SMALL static void close_walk(int t)
     }
 }
 
-static void close_pic(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; menu_sprite(t, CLOSE_TEX, x - ring.x, y - ring.y, t->w, t->h, 0); }
+COLD static void close_pic(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; menu_sprite(t, CLOSE_TEX, x - ring.x, y - ring.y, t->w, t->h, 0); }
 
 /* A picture that stands at x, y */
 SMALL static void close_stand(int n, int x, int y) { const Tex *t = (const Tex *)CLOSE(3) + n; close_pic(n, x - (t->w - 1) / 2, y - t->h + 1); }
 
-static void close_car(int kind)
+COLD static void close_car(int kind)
 {
     static const s8 foot[3] = { 5, 2, 7 };
     const u16 *c = (const u16 *)CLOSE(6) + (kind * 3 + close.view) * 3;
@@ -3452,7 +3490,7 @@ SMALL static void close_draw(void)
 }
 
 /* The world map ZOOM / 256 times as large, with its point x, y in the middle */
-static void map_zoom(int zoom, int x, int y)
+COLD static void map_zoom(int zoom, int x, int y)
 {
     int inc = 0x1000000 / zoom;
     x = (x << 16) - 160 * inc; y = (y << 16) - 112 * inc;
@@ -3616,7 +3654,7 @@ SMALL static void title_step(int sign)
     if (++title.t >= (int)TITLE_AT[5]) title.t = 100;    /* behind the best times it goes on */
 }
 
-static void title_scroll(void)                      /* as blanking begins */
+COLD static void title_scroll(void)                      /* as blanking begins */
 {
     int i;
     if (ring.since) return;
@@ -3929,7 +3967,7 @@ SMALL static int name_step(int now, int pad)
     name_draw();
     if (naming.over) return t - naming.over >= N_REST + 60;
     i = 20 - (t < 30 ? 0 : (t - 30) / 60);
-    hud_clock(1, i < 0 ? 0 : i);
+    if (t & 1) hud_clock(1, i < 0 ? 0 : i, 0);
     if (t <= N_TURN) { if (!(t & 1)) naming.place++; return 0; }     /* turns until ED is in front */
     if (naming.place != naming.at * 4) { if (!(t & 1)) naming.place += naming.dir; }
     else if (pad & (P_LEFT | P_RIGHT)) { naming.dir = pad & P_RIGHT ? 1 : -1; naming.at += naming.dir; }
@@ -4014,6 +4052,7 @@ SMALL static void menu(int songs)
         if (want == 4) still_record();
         if (want == 5) still_name();
         now = menu_press(&old);
+        if (want == 3 && ring.near && now) ring.near = now = 0;     /* a button cuts the way in short, and does nothing else */
         talk = say_step(timer());
         if (now & P_B) leaving = 0;
         if (net.joined) {
@@ -4027,7 +4066,8 @@ SMALL static void menu(int songs)
         if (want == 3 || want == 0 || at >= NAMING) ring_show(want == 3 || (want && close.part == 2));
         if (want == 0) title_scroll();
         if (want > 3 && ring.lists == 4) sprites_on(1);
-        if (bright > dim) bright = bright - 25 < dim ? dim : bright - 25; else if (bright < dim) bright = bright + 25 > dim ? dim : bright + 25;
+        i = want == 3 && ring.near ? 5 : 25;        /* the way in begins slowly, as in the arcade */
+        if (bright > dim) bright = bright - i < dim ? dim : bright - i; else if (bright < dim) bright = bright + 25 > dim ? dim : bright + 25;
         if ((want >= 3 || !want) && ring.lists < 5) bright = 225;           /* dark until the sprites are there */
         if (want == 4 && still.t >= 150) bright = (150 - still.t) * 8; else if (want == 4 && still.n && still.t < 24) bright = (still.t - 24) * 10;     /* a white flash from one to the next */
         set_fade((want >= 3 || !want) && ring.lists < 5 ? 255 : bright);
@@ -4153,7 +4193,7 @@ SMALL static void menu(int songs)
             if ((now & P_START) || (row == 7 && now & (P_A | P_C))) {
                 if (!players) { if (!talk) break; leaving = 1; at = POSE; dim = 0; clear_rows(6, 22); continue; }
                 if (players == 2) { clear_rows(6, 22); at = WAITING; dim = calls = 0; continue; }
-                at = SECOND; second = 1; dim = 0;
+                at = SECOND; second = 1; dim = shown = 0;       /* the way in again, for the other player's car */
                 clear_rows(6, 22);
                 hud_print(10, 1, PICK_CAR); continue;
             }
