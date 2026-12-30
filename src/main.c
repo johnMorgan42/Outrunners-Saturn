@@ -320,7 +320,7 @@ static FAR struct { int page, hand, said, by; s32 t; u8 keep[7]; } demo
     = { .by = DEMO_FIRST }
 #endif
     ;
-static int titled;                                  /* "Congratulations!": 1 = there, 2 = gone again */
+static FAR int titled;                              /* "Congratulations!": 1 = there, 2 = gone again */
 static int braking;                                 /* player 1 with one player, otherwise whoever is being drawn */
 static int rolling(void);
 static u32 party_mem = PARTY_MEM;                   /* where it is: each player has one in split screen */
@@ -443,8 +443,8 @@ static FAR u8 shown[2], all_seen;                   /* all_seen: 255 with the ar
 static FAR struct { int on, frame, mirror, safe, big, hit2; const CrashRow *row; s32 slow, side, up, height; int sign, loud, bump; } crash;
 
 static int place, smoke;                            /* smoke: the tyres do, 2: from sliding */
-static int swung;                                   /* how far the car is drawn off the middle */
-static int sway;                                    /* pulling away with spinning wheels: how long, in ticks */
+static FAR int swung;                               /* how far the car is drawn off the middle */
+static FAR int sway;                                /* pulling away with spinning wheels: how long, in ticks */
 static int squat, puff;                             /* how far the car leans back, and the step of the cloud below it */
 /* Split screen: everything about the player who is not at hand. trade() changes places. */
 static u16 shift_old;
@@ -498,7 +498,7 @@ static FAR Rival rival[RIVALS];
 #else
 #define TEST 0
 #endif
-static int want_rivals;                         /* the arcade has none when one plays */
+static FAR int want_rivals;                         /* the arcade has none when one plays */
 #define RADIO 11                                    /* a choice of music: the Mega Radio Station */
 #define CHOICES 20                                  /* behind it eight songs of the Mega Drive version, SONG30 to SONG37 */
 static int song_file(int n, int st);
@@ -1949,7 +1949,7 @@ SMALL static void draw_act(void)
 extern const struct { u16 colours[8][16]; u32 letter[64][8]; struct { s16 x; char text[26]; } line[CHOICES + 1]; } ticker_data;
 #define TICKER 0x3700
 static FAR struct { int phase, x, v, wait, wide, home; } ticker[2];
-static int ticker_on, ticker_tone, sign_here;       /* sign_here: which of the two signs is in the ticker's place, from 1 */
+static FAR int ticker_on, ticker_tone, sign_here;       /* sign_here: which of the two signs is in the ticker's place, from 1 */
 
 SMALL static void ticker_start(int n)
 {
@@ -2832,7 +2832,7 @@ COLD static void turn_step(void)
             if (n > maps - turn.at) n = maps - turn.at;
             copy32(VDP2_VRAM + turn.at, (const u8 *)SECT(maps) + turn.at - MAPS, n);
             turn.at += n;
-        } else turn.off = 2;
+        } else { turn.off = 2; turn.at = ROAD_COLOURS; }
     }
 }
 
@@ -2847,10 +2847,11 @@ COLD static void turn_show(const View *v)                /* during blanking */
         int row = ((two ? v->back[i][1] >> 16 : v->bg_y + i) & 511) >> 3;
         R16(VDP2_VRAM + SKY_AT + i * 2) = blend(old_sky[row], sky[row], t);
     }
-    if (turn.off == 2) {                            /* the new background is in place */
-        for (i = ROAD_COLOURS; i < 2048; i++) if (i < 0x700 && i >> 4 != 0x6F) R16(VDP2_CRAM + i * 2) = pal[i];
+    if (turn.off == 2) {                            /* the new background is in place, still hidden: its colours in parts, or a real console may not be done when the picture begins */
+        for (i = turn.at; i < 0x700 && i < (int)turn.at + TURN_PART; i++) if (i >> 4 != 0x6F) R16(VDP2_CRAM + i * 2) = pal[i];
         hud_colours();
-        turn.off = 0; turn.done = 1; swap_now = 0;
+        turn.at = i;
+        if (i == 0x700) { turn.off = 0; turn.done = 1; swap_now = 0; }
     }
     if (turn.done) ratio = 31 - turn.done++ * 31 / TURN_OUT; else ratio = turn.t * 31 / TURN_OUT;
     if (ratio > 31) { ratio = 31; if (!turn.off) turn.off = 1; }
@@ -4611,7 +4612,7 @@ COLD static int swap_fast(int drawing, u16 *last)
         if (!was || t > field / 2) *last += t - (t > field / 2) * field, t = 0;      /* the blanking begins now */
         if (!n) continue;
         if (clean) break;
-        if (ready && t < room) { VDP1(0x02) = 3; break; }
+        if (ready && t < (turn.t ? 160 : room)) { VDP1(0x02) = 3; break; }      /* the colours of the next stage need half of the blanking */
     }
     R16(VDP1_VRAM + LIST(list_at) + 32 + 2) = (LIST(list_at) + (clean ? 3 : 2) * 32) >> 3;
     R16(VDP1_VRAM + 2) = LIST(list_at) >> 3; R16(VDP1_VRAM) = 0x5000;
