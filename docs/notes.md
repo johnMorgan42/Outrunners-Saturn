@@ -4,6 +4,22 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# The way into the car selection, and the clock that turns (for 1.3.2)
+
+- **The way in**: in the arcade the camera stands close to the crowd under WELCOME!, and pulls straight back to the player's car. Logged in MAME: 62 fields still, then 24 back, the letters gone 3 fields before the end.
+  Everything stands on flat ground with the horizon at line 96.5, so how far down a thing's foot is says how far away it is. That is all ring_item() needs to draw the recorded ring from closer (ring.near, 24 to 0), for
+  every car, the ninth too. The sky stands still, as in the arcade. It fits the arcade's sprites to a few percent. The picture changes every other field here, every field in the arcade.
+- WELCOME! (sprites 5628 to 5652, words 0x100 to 0x140) is part 11 of RING.BIN: a letter every 4 fields, five sets of colours that run along them. It lies at HELLO_TEX, behind the flag for link play.
+- It comes after the title's boards, after two consoles have joined, and for player 2 of a split screen, as each player has it in the arcade. A button cuts it short and does nothing else.
+- **The clock**: a digit that changes turns round: 18, 12 and 6 dots wide, gone, 6, 12, 18 and 24, two fields each, and only the digits that change. The arcade does so at the car selection, in the race and from the first
+  picture on. Below 10 it has no zero in front and does not flash, as ours did. hud_clock() keeps this for two clocks (dial). The narrow digits are 540 more tiles behind the others in video memory (0x73680 to 0x77A00).
+- The car selection still has no countdown. The arcade's has 20 seconds.
+- The converters leave both out for 1.3.1 (OUTRUNNERS_131): its RING.BIN and HUD.BIN are the same to the byte as before. The program of Link Test 3 runs with the new files (tried).
+- **Room**: 16 bytes more in 0.BIN with its variables and 16 in 1.BIN, as some functions of the menus are compiled for size now and three variables lie in FAR. Together with "no hits from cars that are not on the screen" and the
+  arcade's Dream Flying, 48 and 96 bytes are left.
+- Tested in Mednafen: one player, split screen, two joined consoles, 50 Hz, cutting it short; the clock from 40 to 0, over checkpoints, in split screen, at the name entry (with a test program) and beside FINAL STAGE (only
+  at 40, with a test program). Not tested: a real Saturn, a disc built on the web page.
+
 # Link play before the car selection (for 1.3.2; in Link Test 3)
 
 - The cable comes first (CALLING), then both go through the menus while they are joined (net_menu, once per field): the top line says which car the other player looks at, has PICKED, or that they are READY. The race

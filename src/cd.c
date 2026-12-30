@@ -208,7 +208,7 @@ static void read_to(int buffer, u32 fad, int count)
 #define QUEUE 160
 #define MORE 130
 #define LOW 24
-static struct { u32 fad, end; int n, on, reading, idle; } song;    /* fad: the next one to be played. n: how many wait. reading: how many there will be */
+static FAR struct { u32 fad, end; int n, on, reading, idle; } song;    /* fad: the next one to be played. n: how many wait. reading: how many there will be */
 
 static void job_start(void)
 {
