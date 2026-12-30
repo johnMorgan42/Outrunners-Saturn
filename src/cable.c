@@ -1,6 +1,7 @@
-/* The link cable (HSS-0107): the serial port of the first SH-2, 8 bits, no parity, 1 stop bit, about 105000 bits a second.
+/* The link cable (HSS-0107): the serial port of the first SH-2, 8 bits, no parity, 1 stop bit, about 26000 bits a second (clock / 128 / 8).
  * Every byte makes an interrupt, the only ones in this program: they are the highest level there is, and all others stay off.
- * Until 1.3.1 the two DMA channels carried the bytes. That worked in an emulator and not between two real consoles. */
+ * Until 1.3.1 the two DMA channels carried the bytes. On a real Saturn
+ * that lost every other byte: asked by level, the channel sends a second byte before the port has taken its request back. */
 #pragma GCC optimize("Os")                         /* 0.BIN has little room */
 #include "types.h"
 #include "cable.h"
@@ -27,21 +28,20 @@ static volatile int tx_at;                          /* the next one to go; sizeo
 static int tx_still, is_open;
 CableState cable;
 
-/* One for all three: a byte came, there is room for the next one to go, or a byte was lost. A bit of SSR goes off if it is read as 1 and then written as 0. */
+/* One for all three: a byte came, there is room for the next one to go, or a byte was lost. A bit of SSR goes off if it is read as 1 and then written
+   as 0, and only the first write after a read may count, so there is one for everything. */
 static void __attribute__((interrupt_handler)) on_byte(void)
 {
-    u8 s = SSR;
-    if (s & ERRORS) {                               /* nothing more comes before these are off. The sum will tell */
-        if (s & 0x20) cable.late++;
-        if (s & 0x10) cable.bad++;
-        SSR = (u8)~ERRORS;
-    }
-    if (s & RDRF) { rx[wr & (ROOM - 1)] = RDR; wr++; SSR = (u8)~RDRF; }
+    u8 s = SSR, done = s & (ERRORS | RDRF);         /* nothing more comes before the errors are off. The sum will tell */
+    if (s & 0x20) cable.late++;
+    if (s & 0x10) cable.bad++;
+    if (s & RDRF) { rx[wr & (ROOM - 1)] = RDR; wr++; }
     if (s & TDRE && SCR & TIE) {
-        if (tx_at < (int)sizeof(Packet)) { TDR = tx[tx_at++]; SSR = (u8)~TDRE; cable.sent++; }
+        if (tx_at < (int)sizeof(Packet)) { TDR = tx[tx_at++]; done |= TDRE; cable.sent++; }
         if (tx_at >= (int)sizeof(Packet)) SCR = RIE | TE | RE;
     }
-    SSR;                                            /* the writes are done before it returns */
+    SSR = (u8)~done;
+    SSR;                                            /* the write is done before it returns */
 }
 
 static void mask(u32 level) { __asm__ volatile ("ldc %0, sr" : : "r" (level << 4) : "t"); }
@@ -118,7 +118,7 @@ void cable_send(Packet *out)
 /* For the test disc. The last N bytes that came */
 void cable_last(u8 *to, int n) { u32 end = wr; while (n--) *to++ = at(end - 1 - n); }
 
-/* How long 32 bytes take to go, in steps of the timer (4.8 us): about 640 if all is well. HOW 0, 1: by DMA as until 1.3.1, asked by level or by edge; 2: by interrupts.
+/* How long 32 bytes take to go, in steps of the timer (4.8 us): about 2400 if all is well. HOW 0, 1: by DMA as until 1.3.1, asked by level or by edge; 2: by interrupts.
    0xFFFF: they never went. Needs no cable. With the port open; nothing else is sent meanwhile. */
 static u16 now(void) { u16 h = R8(0xFFFFFE12); return h << 8 | R8(0xFFFFFE13); }
 u32 cable_try(int how)

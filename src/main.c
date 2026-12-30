@@ -4084,7 +4084,7 @@ SMALL static void menu(int songs)
                     cable_open();
 #ifdef LINK_TEST
                     for (i = 0; i < 3; i++) link_took[i] = cable_try(i);
-                    hud_print(12, 7, "LINK TEST 1");
+                    hud_print(12, 7, "LINK TEST 2");
 #endif
                     hud_print(8, 9, "JOIN TWO CONSOLES WITH"); hud_print(8, 10, "A LINK CABLE, AND PICK"); hud_print(8, 11, "LINK PLAY ON BOTH.");
                     hud_print(8, 17, "B: BACK");
