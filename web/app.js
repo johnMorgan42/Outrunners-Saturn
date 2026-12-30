@@ -54,7 +54,7 @@ async function bootPieces() {
 const MEMORY = /memory|allocation|RangeError/i;
 const expand = p => new RegExp("^" + p.replace(/\./g, "\\.").replace(/\?/g, ".") + "$");
 
-async function makeFiles(progress) {
+async function makeFiles(progress, test) {
   const made = {}, todo = [...JOBS], total = JOBS.reduce((t, j) => t + j.weight, 0); let done = 0, failed; const doing = new Set(), finished = new Set();
   const blobs = await bootPieces(), memory = navigator.deviceMemory || 6, most = $("less").checked || memory < 4 ? 1 : memory < 6 ? 2 : memory < 8 ? 3 : 4;      // Firefox and Safari do not tell
   const many = Math.max(1, Math.min(most, navigator.hardwareConcurrency || 2));
@@ -81,7 +81,7 @@ async function makeFiles(progress) {
       const [j] = todo.splice(i, 1); doing.add(j); show();
       const files = Object.fromEntries((j.after || []).map(n => [n, made[n]])), sizes = j.lengths && Object.fromEntries(j.lengths.map(n => [n, made[n].size]));
       const { name, weight, after, lengths, replaces, ...args } = j;
-      try { Object.assign(made, await helper.ask("job", { ...args, files, sizes })); } catch (e) { doing.delete(j); todo.unshift(j); changed(); e.message = `${name}: ${e.message}`; throw e; }
+      try { Object.assign(made, await helper.ask("job", { ...args, files, sizes, test })); } catch (e) { doing.delete(j); todo.unshift(j); changed(); e.message = `${name}: ${e.message}`; throw e; }
       doing.delete(j); finished.add(j); done += weight; show(); changed();
     }
   }
@@ -90,23 +90,25 @@ async function makeFiles(progress) {
   return made;
 }
 
-function makeDisc(made, progress) {
+function makeDisc(made, name, progress) {
   return new Promise((yes, no) => {
     const w = new Worker(new URL("disc.js", here)); w.onerror = e => no(Error(e.message));
     w.onmessage = ({ data }) => { if (data.progress !== undefined) return progress(.96 + .04 * data.progress, "the disc"); w.terminate(); data.error ? no(Error(data.error)) : yes(data); };
-    w.postMessage(made);
+    w.postMessage({ made, name });
   });
 }
 
 $("build").onclick = async () => {
-  busy = true; $("build").hidden = $("lean").hidden = true; $("working").hidden = false; $("ready").hidden = true; note(""); const began = Date.now(); first ??= new Helper(); let at = 0, text = "Getting ready";
+  busy = true; $("build").hidden = $("lean").hidden = $("trial").hidden = true; $("working").hidden = false; $("ready").hidden = true; note(""); const began = Date.now(); first ??= new Helper(); let at = 0, text = "Getting ready";
   const show = () => { const s = Math.round((Date.now() - began) / 1000); $("bar").value = at; $("doing").textContent = `${Math.floor(at * 100)}% after ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. ${text}`; };
   const clock = setInterval(show, 1000), progress = (a, t) => { at = a; if (t) text = `Making ${t}`; show(); }; show();
+  const test = $("test").checked, name = test ? "Outrunners Link Test 2" : "Outrunners 1.3.1";
   try {
-    const disc = await makeDisc(await makeFiles(progress), progress), link = (id, blob, name) => { $(id).href = URL.createObjectURL(blob); $(id).download = name; };
-    link("zip", disc.zip, "Outrunners 1.3.1.zip"); link("bin", disc.bin, "Outrunners 1.3.1.bin"); link("cue", disc.cue, "Outrunners 1.3.1.cue"); $("ready").hidden = false; $("ready").scrollIntoView({ block: "nearest" });
+    const disc = await makeDisc(await makeFiles(progress, test), name, progress), link = (id, blob, name) => { $(id).href = URL.createObjectURL(blob); $(id).download = name; };
+    link("zip", disc.zip, `${name}.zip`); link("bin", disc.bin, `${name}.bin`); link("cue", disc.cue, `${name}.cue`);
+    $("cuename").textContent = $("cue").textContent = `${name}.cue`; $("bin").textContent = `${name}.bin`; $("tested").hidden = !test; $("ready").hidden = false; $("ready").scrollIntoView({ block: "nearest" });
   } catch (e) {
-    console.error(e); $("build").hidden = $("lean").hidden = false; const s = e.message;
+    console.error(e); $("build").hidden = $("lean").hidden = $("trial").hidden = false; const s = e.message;
     note((MEMORY.test(s) ? "Your browser ran out of memory. Close other tabs and programs, tick “Use less memory” and try again.\n" : "Sorry, the disc could not be built. You can try again, or report this on GitHub:\n") + (s.length > 700 ? s.slice(0, 200) + " … " + s.slice(-450) : s), true);
   } finally { clearInterval(clock); $("working").hidden = true; busy = false; }
 };

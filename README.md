@@ -88,7 +88,8 @@ With a Saroo (firmware 0.5 or later), Start in the CD player then goes to the Sa
 - Outrunners 1.2 shows 60 pictures a second (30 in the options and in link play) and has billboards for the next course in Saturn Mode. It runs well on a Japanese Saturn with a Saroo, from a disc made on the web page.
 - Outrunners 1.1 (OUTRUN47 while it was being made) gives the clock's digits back the black edge on their left side. It was tried in Mednafen, and a disc from the web page starts on a real Saturn with a Saroo.
 - Analog steering and pedals were tried in Mednafen only, not yet with a real 3D Control Pad or Arcade Racer. The same movements played into the arcade game in MAME gave the same speeds to about 5% from the fifth second on.
-- Link play has only been tried with two emulators joined together, never with a real cable. There the other player sees the yellow car in place of Virtua Formula.
+- Link play in Outrunners 1.3.1 does not connect on real Saturns. The web page has an experimental test disc, Outrunners Link Test 2, with a possible fix; both Saturns need it. It has been tried with two emulators joined together, not yet with a real cable.
+  `src/` already has the fix, so a disc made with `build.py` has it too. In link play the other player sees the yellow car in place of Virtua Formula.
 - The US and Japan arcade sets give the same pictures, courses and cars as the World set, to the byte, and record the same sounds. A disc made on the web page from the Japan set started in Yabause.
 - The Japan Mega Drive version plays the same songs as the USA one. All nine come out equally long.
   A disc made on the web page from the Japan arcade set, the Japan Mega Drive version and the Europe 32X version started in Yabause, with the same pictures, courses and cars as from the World and USA versions.
