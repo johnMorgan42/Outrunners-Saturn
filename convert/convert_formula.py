@@ -24,4 +24,5 @@ if __name__ == "__main__":
     C.convert(K, rivals=list(range(7)))
     P.party(K); P.throw(K); T.car(K); S.show(K)
     for f in glob.glob(f"{sys.argv[3]}/*{K}.BIN"): os.replace(f, f.replace(str(K), "8"))
+    if "OUTRUNNERS_131" in os.environ: sys.exit()           # the web page still makes that disc, which has no such file
     b = seen(K); open(f"{sys.argv[3]}/CAR9.BIN", "wb").write(b); print("CAR9", len(b))

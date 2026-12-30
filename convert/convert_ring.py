@@ -14,6 +14,7 @@ Writes OUTDIR/RING.BIN, big endian. u32 where each part starts:
 A list is u16 count and items {u8 picture, u8 flags, s16 x, s16 y, u16 w, u16 h}. Flags: 1 turned over left to right; 2 moves
 by itself: x, y are the middle of its foot and w its scale (256 = 1), otherwise the top left corner.
 """
+import os
 import struct
 import sys
 import numpy as np
@@ -182,11 +183,12 @@ inks = sorted(set(np.concatenate([a.ravel() for a in moment]).tolist()) | {0}); 
 dots = [np.searchsorted(inks, a).astype("u1") for a in moment]
 moment = struct.pack(">16H", *(inks + [0] * 16)[:16]) + b"".join((lambda b: b + b"\0" * (-len(b) % 8))((a[:, ::2] << 4 | a[:, 1::2]).tobytes()) for a in dots)
 
-out = bytearray(44)
+OLD = "OUTRUNNERS_131" in os.environ                         # as Outrunners 1.3.1 has it, without the words: the web page still makes that disc
+out = bytearray(40 if OLD else 44)
 def put(b): out.extend(b"\0" * (-len(out) % 4)); a = len(out); out.extend(b); return a
 def many(ls): a = [put(l) for l in ls]; return put(struct.pack(f">{len(a)}I", *a))
-parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes()), put(moment)]
-out[:44] = struct.pack(">11I", *parts)
+parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes())] + ([] if OLD else [put(moment)])
+out[:4 * len(parts)] = struct.pack(f">{len(parts)}I", *parts)
 assert len(tex) <= 0x52260 and len(out) <= 0xA2000, (len(tex), len(out))
 open(f"{sys.argv[4]}/RING.BIN", "wb").write(out)
 print("ring: pictures", len(keys), "bytes", len(tex), "crowd", len(follow), "file", len(out), "most at once", max(struct.unpack(">H", l[:2])[0] for l in ring))

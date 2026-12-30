@@ -102,7 +102,7 @@ $("build").onclick = async () => {
   busy = true; $("build").hidden = $("lean").hidden = $("trial").hidden = true; $("working").hidden = false; $("ready").hidden = true; note(""); const began = Date.now(); first ??= new Helper(); let at = 0, text = "Getting ready";
   const show = () => { const s = Math.round((Date.now() - began) / 1000); $("bar").value = at; $("doing").textContent = `${Math.floor(at * 100)}% after ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. ${text}`; };
   const clock = setInterval(show, 1000), progress = (a, t) => { at = a; if (t) text = `Making ${t}`; show(); }; show();
-  const test = $("test").checked, name = test ? "Outrunners Link Test 2" : "Outrunners 1.3.1";
+  const test = $("test").checked, name = test ? "Outrunners Link Test 3" : "Outrunners 1.3.1";
   try {
     const disc = await makeDisc(await makeFiles(progress, test), name, progress), link = (id, blob, name) => { $(id).href = URL.createObjectURL(blob); $(id).download = name; };
     link("zip", disc.zip, `${name}.zip`); link("bin", disc.bin, `${name}.bin`); link("cue", disc.cue, `${name}.cue`);

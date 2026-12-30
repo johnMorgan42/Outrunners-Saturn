@@ -54,7 +54,7 @@ const actions = {
     runner.run("make_ref A REF");
   },
   async job({ files, arcade: a = [], mega = [], run = [], sizes, program, test, out }) {
-    runner.clear();
+    runner.clear(); runner.version(!!test);
     for (const [n, b] of Object.entries(files)) py.FS.writeFile("/work/gen/" + n, b);
     for (const n of a) await recordArcade(n);
     recorded();
