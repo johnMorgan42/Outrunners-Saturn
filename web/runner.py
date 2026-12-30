@@ -92,13 +92,13 @@ def remarks(sizes):
     finally: os.path.getsize = real
 
 
-def program():
+def program(folder="/program"):
     """0.BIN and 1.BIN: the port's own program, compiled beforehand, with what it holds from the games put in; and the boot header"""
     import build
     from boot import boot_header
-    where = json.load(open("/program/places.json")); os.makedirs(GEN, exist_ok=True)
+    where = json.load(open(f"{folder}/places.json")); os.makedirs(GEN, exist_ok=True)
     for name, places in where.items():
-        b = bytearray(open(f"/program/{name}", "rb").read())
+        b = bytearray(open(f"{folder}/{name}", "rb").read())
         for piece, (at, size) in places.items():
             d = open(f"{GEN}/{piece}.bin", "rb").read()
             if piece == "say83" and len(d) > size:          # one line, recorded a few samples longer

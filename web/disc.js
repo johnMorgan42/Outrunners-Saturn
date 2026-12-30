@@ -1,5 +1,5 @@
 // Puts the files on a Saturn disc: a worker that gets them all and gives back .bin and .cue, also together in a .zip
-const TRACKS = ["TRACK13.RAW", "TRACK14.RAW", "TRACK15.RAW"], NAME = "Outrunners 1.3.1", FIRST = 37, GAP = 150, SECTOR = 2352, PART = 4096;
+const TRACKS = ["TRACK13.RAW", "TRACK14.RAW", "TRACK15.RAW"], FIRST = 37, GAP = 150, SECTOR = 2352, PART = 4096;
 
 // ---- checks and corrections of a raw sector
 const edc = new Uint32Array(256), up = new Uint8Array(256), down = new Uint8Array(256), crcs = new Uint32Array(256);
@@ -60,7 +60,7 @@ function zip(entries) {                                     // nothing is packed
 
 const count = d => d.size ?? d.length, read = async d => d instanceof Blob ? new Uint8Array(await d.arrayBuffer()) : d;      // the long ones are Blobs, and read one at a time
 
-onmessage = async ({ data: made }) => {
+onmessage = async ({ data: { made, name: NAME } }) => {
   try {
     const tracks = TRACKS.map(n => made[n]), names = Object.keys(made).filter(n => /\.(BIN|PCM|TEX)$/.test(n)).concat("TRACKS.BIN").sort();
     made["TRACKS.BIN"] = new Uint8Array(2048); let lba = FIRST;

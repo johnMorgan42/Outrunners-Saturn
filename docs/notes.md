@@ -6,6 +6,9 @@ Places such as 0x9DCC are addresses in the arcade's program.
 
 # Link play on real consoles (test, not released)
 
+- **On the web page** it is a tick box, off at first: "Outrunners Link Test 2", whose program is web/program/link-test (`python3 web/src/build.py test`). web/program is still that of 1.3.1. Both discs differ only in 0.BIN, 1.BIN, the length in the boot header and the names.
+  Once it is confirmed: take out the tick box (index.html, style.css, app.js, worker.js, build.py) and the folder, and build web/program anew.
+
 - **Report**: two real Saturns (PAL and NTSC-J, one with a Saroo, one with a CD-R) with Sega's own cable stay at CALLING THE OTHER ONE, most likely with 1.1. The code for the cable was the same up to 1.3.1.
 - **The cause, measured with Link Test 1 on a real Japanese Saturn**: 32 bytes take 2405 steps of the timer (4.8 us) by interrupts, and by DMA asked by edge, but 1194 by DMA asked by level, which is what the game used. That is
   15 byte times for 32 bytes: each request carried two bytes, and the first was lost. The channel still finished, so the old check for a DMA that stands still never changed to edge. Mednafen, made to behave like that,
