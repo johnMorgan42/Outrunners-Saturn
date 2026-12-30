@@ -20,7 +20,7 @@ int cd_step(void);
 int cd_left(void);
 void cd_quiet(void);
 
-#define SONGS 39                                    /* in files, read ahead; the other pieces of music are tracks */
+#define SONGS 40                                    /* in files, read ahead; the other pieces of music are tracks */
 int music_init(void);
 void music_play(int n);
 void music_hold(void);

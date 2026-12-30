@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pack the eighteen songs of the Mega Radio Station, and its jingle. usage: convert_radio.py RECDIR OUTDIR [times]     (recordings: record/radio.sh)
-SONG11.PCM to SONG28.PCM, SONG29.PCM is the jingle; the format is that of convert_songs.py. The songs go round after a while: each is
+SONG11.PCM to SONG28.PCM, SONG29.PCM is the jingle, and SONG39.PCM the arcade's DREAM FLYING (code 10), which plays from the goal on; the format is that of convert_songs.py. The songs go round after a while: each is
 cut after so many rounds that it lasts more than two minutes, and there it starts again. The presenter's general remarks are mixed in at
 chance places, as often as in the arcade (0x1926E, 0x1966C); those about the cars are not in the songs.
 With "times" it reads the finished songs and writes remarks.bin, when the game may say those."""
@@ -67,7 +67,7 @@ def spectra(x, hop=441):                            # one line per 10 ms
 # How long a round of each song is and from where on it is one, in seconds, as round_of found them in the first recordings. A song that comes round
 # after 35 seconds does so after 70 as well: knowing this, every recording gives the same length.
 ROUNDS = {"E1": (63.230, 1), "E2": (34.365, 3), "E3": (35.563, 8), "E4": (59.069, 2), "E5": (110.142, 0), "E6": (62.219, 0), "E7": (93.864, 0), "E8": (234.806, 0), "E9": (51.113, 0),
-          "EA": (109.050, 0), "EC": (227.736, 0), "ED": (173.881, 4), "EF": (94.246, 0), "F0": (116.609, 3), "F1": (115.871, 12), "F2": (63.161, 0), "F3": (31.556, 15), "F4": (29.161, 27)}
+          "EA": (109.050, 0), "EC": (227.736, 0), "ED": (173.881, 4), "EF": (94.246, 0), "F0": (116.609, 3), "F1": (115.871, 12), "F2": (63.161, 0), "F3": (31.556, 15), "F4": (29.161, 27), "10": (23.700, 0)}
 
 def round_of(x, about):
     """Length of a round in samples, to the sample, and how alike two rounds are. ABOUT: the length in seconds"""
@@ -85,7 +85,7 @@ def song(arg):
     else:
         secs, begin = ROUNDS[name]; L, ok = round_of(x, secs); at = begin * HZ if begin > 2 else 0
         n = at + L * max(1, -(-(130 * HZ - at) // L)); n = min(n, len(x)); out = x[:n].copy()
-        note = "%d remarks, " % talk(out, i) + "round %.3f s from %d s on, alike %.2f" % (L / HZ, begin, ok)
+        note = ("" if name == "10" else "%d remarks, " % talk(out, i)) + "round %.3f s from %d s on, alike %.2f" % (L / HZ, begin, ok)
     del x; level(out); k = int(.03 * HZ); out[-k:] *= np.linspace(1, 0, k); n, top = pack(out, f"{OUT}/SONG{i:02d}.PCM")
     return f"song {i} {name}: {n / HZ:.1f} s, {note}, peak {top}"
 
@@ -93,7 +93,7 @@ if __name__ == "__main__":
     size = {"86": 33723, "88": 114520, "8a": 82290, "8c": 89000}
     table = [pauses(os.path.getsize(f"{OUT}/SONG{11 + i}.PCM") // 2048 * 1984, size, 11 + i) for i in range(18)] if sys.argv[3:] == ["times"] else None
     if table: np.array(table, ">u2").tofile(f"{OUT}/remarks.bin"); print("remarks about the cars", [int((t > 0).sum()) for t in table]); sys.exit()
-    todo = [(11 + i, c) for i, c in enumerate(CODES + ["EE"])]
+    todo = [(11 + i, c) for i, c in enumerate(CODES + ["EE"])] + [(39, "10")]
     if len(sys.argv) > 3: todo = [t for t in todo if t[1] in sys.argv[3:]]
     with ProcessPoolExecutor(3) as ex:
         for r in ex.map(song, todo): print(r, flush=True)
