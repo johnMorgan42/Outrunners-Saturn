@@ -86,10 +86,9 @@ for x in (7, 1):                                            # the clock's tens a
     for a in clock: a = on(3, 3, (a, x, 0)); ink += [tile(4, a[i // 3 * 8:][:8, i % 3 * 8:][:, :8]) for i in range(9)]
 def narrow(a, w):                                           # as the arcade's sprite chip draws it: around the middle of its 24 dots
     out = np.full((a.shape[0], 24), -1); out[:, 11 - (w - 1) // 2:][:, :w] = a[:, np.arange(w) * 24 // w]; return out
-if "OUTRUNNERS_131" not in os.environ:                      # the web page still makes that disc, whose clock does not turn
-    for wide in (18, 12, 6):
-        for x in (4, -2):
-            for d in range(10): a = on(3, 3, (narrow(part(4042 + d, 0x640), wide), x, 0)); ink += [tile(4, a[i // 3 * 8:][:8, i % 3 * 8:][:, :8]) for i in range(9)]
+for wide in (18, 12, 6):                                    # the clock's digits as they turn round
+    for x in (4, -2):
+        for d in range(10): a = on(3, 3, (narrow(part(4042 + d, 0x640), wide), x, 0)); ink += [tile(4, a[i // 3 * 8:][:8, i % 3 * 8:][:, :8]) for i in range(9)]
 for b, a in pics:
     h, w = a.shape[0] // 8, a.shape[1] // 8; table.append((w, h, len(cells), 0))
     for y in range(h):

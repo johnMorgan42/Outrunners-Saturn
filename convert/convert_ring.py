@@ -201,11 +201,10 @@ for g, (i, x) in zip(glyphs, HELLO):
 assert len(dots) <= 4352, len(dots)                           # HELLO_SIZE in main.c
 hello = table + bytes(dots).ljust(4352, b"\0")
 
-OLD = "OUTRUNNERS_131" in os.environ                         # as Outrunners 1.3.1 has it, without the words: the web page still makes that disc
-out = bytearray(40 if OLD else 48)
+out = bytearray(48)
 def put(b): out.extend(b"\0" * (-len(out) % 4)); a = len(out); out.extend(b); return a
 def many(ls): a = [put(l) for l in ls]; return put(struct.pack(f">{len(a)}I", *a))
-parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes())] + ([] if OLD else [put(moment), put(hello)])
+parts = [put(sky), put(infos), put(bytes(follow.get(i, i) for i in range(len(keys)))), many(ring), put(b"".join(man)), many(names), many([blink] + signs), put(bytes(tex)), len(tex), put(np.array(slide).astype(">u2").tobytes()), put(moment), put(hello)]
 out[:4 * len(parts)] = struct.pack(f">{len(parts)}I", *parts)
 assert len(tex) <= 0x52260 and len(out) <= 0xA2000, (len(tex), len(out))
 open(f"{sys.argv[4]}/RING.BIN", "wb").write(out)

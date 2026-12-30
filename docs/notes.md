@@ -4,7 +4,7 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
-# Songs skipped on the loading screen after a race, on a real Saturn with a Saroo (for 1.5; the fix has run in Mednafen only)
+# Songs skipped on the loading screen after a race, on a real Saturn with a Saroo (for 1.5; gone on that Saturn with Test 4)
 
 - **What two films of Test 2 show**, their sound compared with the song files: after the goal (Dream Flying) and after Game Over (the race's song) the last 0.37 s, which is the whole ring in sound memory, came again, twice within half a second,
   while the screen was black and just after. Nothing had been written to the ring for about 0.7 s.
@@ -38,7 +38,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
   late has 12 lines of the blanking, not 28 (swap_fast). The film shows no fault at that step.
 - Tested in Mednafen with shortened stages, one player and split screen, on the program before the car's heights. With them it is only compiled. Not tested: a real Saturn, 50 Hz, link play. web/program is not built anew.
 
-# Outrunners 1.5, all of it together (test disc, not released)
+# Outrunners 1.5, all of it together
 
 - Dream Flying, the speeds of the crowds, no hits from unseen cars (EASY and MEDIUM only), the way into the car selection, the turning clock and link play before the car selection, in one program.
 - **Room** in Test 2: 1148 bytes left in 0.BIN with its variables, 412 in 1.BIN, about 1000 in FAR. For the counts below the program was built with -DCOUNTS, but without ring_mate() and the lines on the pause screen.
@@ -49,7 +49,8 @@ Places such as 0x9DCC are addresses in the arcade's program.
   (22 of 15823 late), and two joined consoles, 50 and 60 Hz, that both reached the goal, first and second. Not tested: a real Saturn.
 - Test 3 adds the longer cheer at the goal. Whole races in Mednafen again: one player at 60 Hz (2 pictures of 15063 late) and 50 Hz, split screen (22 of 15823 late), and link play with both consoles at the goal.
 - Test 4 adds the songs that no longer skip while loading. Whole races in Mednafen again: one player at 60 Hz and 50 Hz, split screen, link play. With a disc as fast as the Saroo, a whole race on Test 3 repeats the song's buffer twice on the loading screen after the goal; Test 4 repeats nothing, with one player and in split screen.
-- web/program is not that of 1.5 yet: for the release build it anew, and see "On the web page" below for what goes away. The converters' OUTRUNNERS_131 goes with it.
+- Test 4 runs well on a Japanese Saturn with a Saroo, and Dream Flying no longer skips there. Not tested: link play on two real Saturns, a real 50 Hz Saturn.
+- **The web page** makes 1.5 now: web/program is that of Test 4 to the byte. The tick box for Link Test 3, its program and the converters' OUTRUNNERS_131 are gone. 1.5 sends the same packets as Link Test 3 (version 3), without the figures on the screen (-DLINK_TEST in build.py's flags still compiles them).
 
 # The view at forks, as steep as in the arcade (for 1.5)
 
@@ -94,7 +95,6 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - **The clock**: a digit that changes turns round: 18, 12 and 6 dots wide, gone, 6, 12, 18 and 24, two fields each, and only the digits that change. The arcade does so at the car selection, in the race and from the first
   picture on. Below 10 it has no zero in front and does not flash, as ours did. hud_clock() keeps this for two clocks (dial). The narrow digits are 540 more tiles behind the others in video memory (0x73680 to 0x77A00).
 - The car selection still has no countdown. The arcade's has 20 seconds.
-- The converters leave both out for 1.3.1 (OUTRUNNERS_131): its RING.BIN and HUD.BIN are the same to the byte as before. The program of Link Test 3 runs with the new files (tried).
 - **Room**: 16 bytes more in 0.BIN with its variables and 16 in 1.BIN, as some functions of the menus are compiled for size now and three variables lie in FAR. Together with "no hits from cars that are not on the screen" and the
   arcade's Dream Flying, 48 and 96 bytes are left.
 - Tested in Mednafen: one player, split screen, two joined consoles, 50 Hz, cutting it short; the clock from 40 to 0, over checkpoints, in split screen, at the name entry (with a test program) and beside FINAL STAGE (only
@@ -112,8 +112,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
 
 # Link play on real consoles (test, not released)
 
-- **On the web page** it is a tick box, off at first: "Outrunners Link Test 3", whose program is web/program/link-test (`python3 web/src/build.py test`). web/program is still that of 1.3.1. The converters leave out for 1.3.1 what it does not have, CAR9.BIN and part 10 of RING.BIN (OUTRUNNERS_131, set in runner.py).
-  Once it is confirmed: take out the tick box (index.html, style.css, app.js, worker.js, runner.py, build.py), OUTRUNNERS_131 and the folder, and build web/program anew.
+- The web page made it with a tick box, "Outrunners Link Test 3", until 1.5.
 
 - **Report**: two real Saturns (PAL and NTSC-J, one with a Saroo, one with a CD-R) with Sega's own cable stay at CALLING THE OTHER ONE, most likely with 1.1. The code for the cable was the same up to 1.3.1.
 - **The cause, measured with Link Test 1 on a real Japanese Saturn**: 32 bytes take 2405 steps of the timer (4.8 us) by interrupts, and by DMA asked by edge, but 1194 by DMA asked by level, which is what the game used. That is
