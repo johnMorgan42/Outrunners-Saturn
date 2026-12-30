@@ -25,7 +25,7 @@ export const JOBS = [
   { name: "the world map", weight: 14, run: ["convert_map A T GEN REF V", "convert_close A T GEN REF V"], out: "MENU.BIN CLOSE?.BIN" },
   { name: "the name entry", weight: 6, run: ["crew V REF/menu/name8.npz", "convert_name A T GEN REF"], out: "NAME.BIN" },
   { name: "split-screen cars", weight: 8, after: CARS, run: ["convert_two A T GEN cars"], out: "DUO?.BIN" },
-  { name: "Virtua Formula", weight: 15, after: CARS, run: ["convert_formula A T GEN V"], out: "CAR8.BIN PARTY8.BIN THROW8.BIN DUO8.BIN SHOW8.BIN" },
+  { name: "Virtua Formula", weight: 15, after: CARS, run: ["convert_formula A T GEN V"], out: "CAR8.BIN CAR9.BIN PARTY8.BIN THROW8.BIN DUO8.BIN SHOW8.BIN" },
   { name: "the endings", weight: 10, after: [...CARS, ...CARS.map(c => c.replace("CAR", "DUO"))], run: ["convert_show A T GEN"], out: "SHOW?.BIN" },
   ...[0, 1, 2, 3].map(q => { const mine = STAGES.filter(k => k % 4 === q); return { name: `split-screen scenery ${q + 1}`, weight: 10,
     after: [...CARS, ...CARS.map(c => c.replace("CAR", "DUO")), ...mine.flatMap(k => [`STAGE${two(k)}.BIN`, `STAGE${two(k)}.TEX`])], run: [`convert_two A T GEN ${mine.join(" ")}`], out: "PAIR??.BIN" }; }),

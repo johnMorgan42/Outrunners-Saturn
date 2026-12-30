@@ -675,11 +675,11 @@ static void net_end(const char *why)
     if (!finished) place = net.goal ? 2 : 1;
 }
 
-/* The rival who drives a car like the other player's. The ninth has no small pictures: it looks like the yellow one. A car file has seven others,
-   not the player's own; then the first of them gets its pictures, see twin_pictures(). */
+/* The rival who drives a car like the other player's. A car file has seven others, not the player's own and never the ninth; then the first of them
+   gets its pictures, see twin_pictures(). */
 COLD static void net_mate(int by)
 {
-    net.look = by & 7; mate = net.look - (net.look > chosen);
+    net.look = by < CARS_ALL ? by : 0; mate = net.look - (net.look > chosen);
     net.twin = net.look == chosen || mate >= RIVALS;
     if (net.twin) mate = 0;
 }
@@ -1595,7 +1595,7 @@ COLD static void draw_puff(const CarView *first)
 }
 
 /* Smoke at a wheel. A slide has a cloud of its own (model 60): the same pictures at three quarters of the size. */
-static void draw_smoke(const CarView *p, const s8 *wheel, int y)
+COLD static void draw_smoke(const CarView *p, const s8 *wheel, int y)
 {
     static const s8 at[5][2] = { { 0, 0 }, { -10, 1 }, { -17, 2 }, { -32, 2 }, { -34, 3 } };        /* the middle of the foot */
     const Tex *t;
@@ -2535,7 +2535,7 @@ static void stream_textures(int seg, u32 budget)
 #define FADE_PART 320
 static FAR struct { int first, count, key; u16 colour[FADE_PART]; } mix;
 
-static void fade_colours(void)
+COLD static void fade_colours(void)
 {
     int keys = fades[0], n = fades[1], seg = lead_pos >> 15, i, t;
     const u16 *at = fades + 2 + n, *a, *b;
@@ -4174,8 +4174,8 @@ leave:
     music_play(T_NONE);
 }
 
-/* Link play: the other player has the same car as this one. Another car's file has its three pictures as a rival; they take the place of the first
-   rivals here. Straight and turning lie together, turning hard further back (convert_car.py). */
+/* Link play: the other player has the same car as this one, or the ninth. Another car's file has its three pictures as a rival, and CAR9.BIN those of
+   the ninth (convert_formula.py); they take the place of the first rivals here. Straight and turning lie together, turning hard further back (convert_car.py). */
 COLD static void twin_pictures(void)
 {
     char name[] = "CAR0.BIN";
@@ -4184,9 +4184,9 @@ COLD static void twin_pictures(void)
     CarView *w = (CarView *)&other_view[0][0];
     u32 to = 0;
     int i;
-    name[3] += (net.look + 1) & 7;
+    name[3] += net.look > 7 ? 9 : (net.look + 1) & 7;
     load(name, TEX_MEM);
-    v = (const CarView *)(TEX_MEM + from->views) + 3 * (net.look > 6 ? 6 : net.look);
+    v = (const CarView *)(TEX_MEM + from->views) + 3 * (net.look > 7 ? 0 : net.look > 6 ? 6 : net.look);
     for (i = 0; i < 3; i++, v++, w++) {
         const Tex *a = (const Tex *)(TEX_MEM + from->info) + v->tex;
         Tex *b = (Tex *)CAR(info) + w->tex;
