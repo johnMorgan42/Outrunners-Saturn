@@ -501,7 +501,7 @@ static FAR struct {
     int guest, running, quiet, heard, said;         /* running: the other one is in the race too; quiet: ticks since a packet came */
     int pauses, picks, sides, goal, mine;           /* as in the packets; goal: the other's time, mine: ours */
     s32 back;                                       /* segments << 15 the road was made longer by */
-    int talk;                                       /* our announcer still speaks in the lobby */
+    int talk, joined, tell, refused;                /* our announcer still speaks in the menus; joined: both go through the menus together; tell: F_PICKED, F_READY of ours */
     const char *say; int alone;                     /* a race begun over the cable stays without rivals */
 } net;
 #define NET_X (net.guest ? 70 : -70)
@@ -676,7 +676,6 @@ static void net_end(const char *why)
 static int mate_of(int by) { return by == 8 ? 0 : by < chosen ? by : by > chosen ? by - 1 : chosen ? chosen - 1 : 0; }
 
 #ifdef LINK_TEST                                    /* the test disc shows what goes over the cable, in the lobby and in the race */
-static u32 link_took[3];
 COLD static void link_show(int y, int all)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -691,9 +690,6 @@ COLD static void link_show(int y, int all)
     cable_last(last, 8);
     for (i = 0, p = b; i < 8; i++) { *p++ = hex[last[i] >> 4]; *p++ = hex[last[i] & 15]; *p++ = ' '; }
     *p = 0; hud_print(3, y + 1, "LAST"); hud_print(8, y + 1, b);
-    hud_print(3, y + 2, "OLD"); hud_print(19, y + 2, "NEW"); hud_print(29, y + 2, pal ? "50HZ" : "60HZ");
-    for (i = 0; i < 3; i++) { p = put_num(b, link_took[i], 5, ' '); *p = 0; hud_print(i == 2 ? 23 : 7 + 6 * i, y + 2, b); }
-    b[0] = 'P'; b[1] = hex[cable.power >> 4]; b[2] = hex[cable.power & 15]; b[3] = 0; hud_print(34, y + 2, b);
 }
 #endif
 
@@ -762,9 +758,39 @@ SMALL static void net_tell(int mode)
     Packet *out = &net.out;
     if (!linked && mode == C_RACE) return;
     out->mode = mode; out->at = car_pos + net.back; out->x = car_x; out->speed = speed; out->end = STAGE_END; out->turn = steer * 9 / 30; out->depth = course[stage].depth;
-    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0);
+    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0) | net.tell;
     out->go = go_wait; out->pauses = net.pauses; out->picks = net.picks; out->sides = net.sides;
     cable_send(out);
+}
+
+/* The menus. The cable comes first, then both pick their cars while they are joined, each on their own screen. */
+COLD static void net_join(u32 seed)
+{
+    net.heard = net.pauses = net.running = net.mine = net.quiet = net.joined = net.tell = net.refused = 0; net.in.flags = 0;
+    net.out.dice = (net.out.dice + 1) * 1103515245 + seed;
+    cable_open();
+}
+
+#define NET_TAKEN (net.joined && net.in.flags & F_PICKED && net.in.by == chosen)      /* the other one has this car */
+/* Once per field: listen and tell. The top line says what the other player does. */
+static const char *const car_name[9];
+COLD static void net_menu(void)
+{
+    char b[40], *p = b;
+    const char *parts[3];
+    int i;
+    if (cable_poll(&net.in)) { net.quiet = 0; if (net.in.mode == C_CALL) net.heard = 1; }
+    else if (++net.quiet > 60) net.heard = net.in.flags = net.quiet = 0;     /* it went back */
+    net.guest = net.in.dice > net.out.dice;
+    net_tell(C_CALL);
+    if (!net.joined) return;
+    parts[0] = net.guest ? "PLAYER 1  " : "PLAYER 2  ";
+    parts[1] = car_name[net.in.by < 9 ? net.in.by : 0];
+    parts[2] = net.in.flags & F_READY ? "  READY" : net.in.flags & F_PICKED ? "  PICKED" : "  ?";
+    if (net.refused) { net.refused--; parts[0] = "THE OTHER PLAYER"; parts[1] = " HAS THIS CAR"; parts[2] = ""; }
+    for (i = 0; i < 3; i++) { const char *s = parts[i]; while (*s) *p++ = *s++; }
+    while (p < b + 34) *p++ = ' ';
+    *p = 0; hud_print(3, 1, b);
 }
 
 SMALL static void net_leave(void)
@@ -3034,6 +3060,7 @@ COLD static void cd_player(void)
     while (!(VDP2(0x04) & 8)) ;
     VDP2(0x00) = 0; VDP1(0x04) = 0; VDP1(0x0C) = 0; /* no picture, and the sprite chip stops */
     R8(0xFFFFFE16) = 0;                             /* the timer as it was */
+    R32(0x25FE00A0) = R32(0x26000348);              /* the interrupts it wants, which cable_open() took off */
     if (!to || to & 1) { R8(0x20100063) = 1; R8(0x2010001F) = 0x0D; for (;;) ; }
     __asm__ volatile ("mov %1, r15\n\tjmp @%0\n\tnop" : : "r" (to), "r" (0x06002000));      /* the stack where Sega's games have it */
     __builtin_unreachable();
@@ -3593,7 +3620,7 @@ SMALL static int show_routes(int t)
     return close.part == 4 && close.t > 600;
 }
 
-static const char *const car_name[] = { "MAD POWER", "SPEED BUSTER", "EASY HANDLING", "SMOOTH OPERATOR", "BAD BOY", "ROAD MONSTER", "QUICK REACTOR", "WILD CHASER", "VIRTUA FORMULA" };
+static const char *const car_name[9] = { "MAD POWER", "SPEED BUSTER", "EASY HANDLING", "SMOOTH OPERATOR", "BAD BOY", "ROAD MONSTER", "QUICK REACTOR", "WILD CHASER", "VIRTUA FORMULA" };
 static Best ninth;                                  /* too slow for the table, but the best to its goal */
 
 SMALL static void show_best(int mine, int t)         /* mine: the rows that are new */
@@ -3892,9 +3919,9 @@ SMALL static void menu(int songs)
 {
     static const char PICK_CAR[] = "PLAYER 2, PICK A CAR", PICK_GEARS[] = "PLAYER 2, PICK GEARS", NO_TITLE[] = "                    ";
     static const char *const label[] = { "COURSE", "CLOCK", "SONG", "FPS", "PLAYER 1", "PLAYER 2", "SOUND TEST", "START THE RACE" };
-    enum { TITLE, MODE, CARS, GEARS, POSE, OPTIONS, SECOND, CALLING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
+    enum { TITLE, CALLING, MODE, CARS, GEARS, POSE, OPTIONS, SECOND, WAITING, SOUNDS, TABLE, NAMING, ROUTES, RECORDS, PORTRAIT } at = TITLE;
     static u8 loaded;
-    int calls = 0, lost = 0, welcome = 0, told = 0, talk = 0, leaving = 0;  /* welcome: fields until the announcer says it */
+    int calls = 0, welcome = 0, told = 0, talk = 0, leaving = 0;  /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
     int i, row = 7, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
     video_init();
@@ -3937,10 +3964,10 @@ SMALL static void menu(int songs)
         want = at == ROUTES ? 1 + map_side() : at == RECORDS ? 4 : at == PORTRAIT ? 5 : at == NAMING ? 6 : at <= MODE || at >= TABLE ? 0 : 3; who_picks = second ? chosen2 : chosen;
         if (want != shown) {
             if (want == 6) ; else if (want == 3) ring_open(who_picks); else if (want == 4) still_course(); else if (want == 5) { picture_open((const u8 *)STILL_FILE(3)); still.t = ring.lists = ring.asked = ring.since = 0; }
-            else if (want) menu_picture(want); else { title_open(); if (at == MODE) title.t = 100; }
+            else if (want) menu_picture(want); else { title_open(); if (at == MODE || at == CALLING) title.t = 100; }
             shown = want; bright = 200;
         }
-        i = at == NAMING || at == ROUTES ? T_MAP : want != 3 && at != MODE ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
+        i = at == NAMING || at == ROUTES ? T_MAP : want != 3 && at != MODE && at != CALLING ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
         if (i != playing && songs) music_play(playing = i);
         board.on = at >= GEARS && at != SECOND; board.posing = board.on && at != GEARS; board.manual = second ? manual2 : manual;
         if (want == 3) ring_step(who_picks);
@@ -3950,6 +3977,12 @@ SMALL static void menu(int songs)
         now = menu_press(&old);
         talk = say_step(timer());
         if (now & P_B) leaving = 0;
+        if (net.joined) {
+            net.talk = talk != 0; net.tell = at == WAITING ? F_PICKED | F_READY : at > CARS ? F_PICKED : 0;
+            net_menu();
+            if (!net.heard) { net.joined = calls = 0; at = CALLING; dim = 190; welcome = 0; say_stop(); clear_rows(1, 26); now = 0; }
+            else if (at == GEARS && net.guest && NET_TAKEN) { at = CARS; net.refused = 90; }      /* both in the same moment */
+        }
         if (leaving) { if (!talk || now & (P_START | P_A | P_C)) break; now = 0; }  /* the race, once the announcer is done; a button cuts him short */
         if (welcome && !--welcome) say_line((void *)SAY_WIDE, SAY_WELCOME, timer());
         if (at == ROUTES && close.part == 4 && !told) { told = 1; say_line((void *)SAY_WIDE, SAY_MEET, timer()); say_then(SAY_SAME); }
@@ -4002,7 +4035,9 @@ SMALL static void menu(int songs)
             i = now & (P_DOWN | P_RIGHT) ? 1 : now & (P_UP | P_LEFT) ? 2 : 0;
             if (i) { players = (players + i) % 3; mode.wait = 4; }
             if (mode.wait && ring.lists >= 5 && !--mode.wait) mode_hint(1);        /* the boards reach the screen later than text */
-            if (now & (P_START | P_A | P_C)) { at = CARS; welcome = 90; }
+            if (now & (P_START | P_A | P_C)) {
+                if (players == 2) { at = CALLING; dim = 190; calls = 0; net_join((timer() << 8) + t); } else { at = CARS; welcome = 90; }
+            }
             else if (now & P_B) { at = TITLE; say_stop(); }
             two = players == 1;
             if (at != MODE) mode_hint(0);
@@ -4015,28 +4050,32 @@ SMALL static void menu(int songs)
             }
             if (now & P_B) { at = OPTIONS; second = 0; dim = 190; hud_print(10, 1, NO_TITLE); }
         } else if (at == CALLING) {
-            i = cable_poll(&net.in);
-            if (i && net.in.mode == C_CALL) net.heard = 1;
-            hud_print(8, 14, net.heard ? "THE OTHER ONE IS THERE  " : t & 32 ? "CALLING THE OTHER ONE   " : "                        ");
+            net_menu();
+            hud_print(8, 9, "JOIN TWO CONSOLES WITH"); hud_print(8, 10, "A LINK CABLE, AND PICK"); hud_print(8, 11, "LINK PLAY ON BOTH.");
+            hud_print(8, 14, net.heard ? "THE OTHER ONE IS THERE  " : cable.other ? "THE DISCS ARE NOT ALIKE " : t % 60 < 40 ? "WAITING FOR CHALLENGERS!" : "                        ");
+            hud_print(8, 17, "B: BACK");
 #ifdef LINK_TEST
-            link_show(19, 1);
+            hud_print(12, 7, "LINK TEST 3"); link_show(19, 1);
 #endif
-            if (net.heard) calls++;
-            if (i) lost = 0; else if (++lost > 60) net.heard = net.in.flags = calls = lost = 0;     /* it went back to its options */
-            if (now & (P_START | P_A | P_C)) { say_stop(); talk = 0; }
-            net.talk = talk != 0;
             if (net.in.dice == net.out.dice) net.out.dice += timer();
-            net_tell(C_CALL);
-            if (talk || (net.in.flags & (F_HEARD | F_TALK)) != F_HEARD) { if (calls > 45) calls = 45; }     /* both announcers finish; then 15 fields more, so that the other surely hears of it */
-            else if (calls > 60) break;
-            if (now & P_B) { cable_close(); clear_rows(6, 22); at = OPTIONS; }
+            calls = net.heard && net.in.flags & F_HEARD && net.in.dice != net.out.dice ? calls + 1 : 0;
+            if (calls > 30) { net.joined = 1; at = CARS; dim = 0; welcome = 90; clear_rows(6, 22); }     /* so the other surely hears of it */
+            else if (now & P_B) { cable_close(); at = MODE; dim = 0; mode.wait = 4; clear_rows(6, 22); }
+        } else if (at == WAITING) {
+            hud_print(8, 12, t % 60 < 40 ? "JUST A MOMENT PLEASE" : "                    ");
+            hud_print(8, 17, "B: BACK");
+            if (now & (P_START | P_A | P_C)) { say_stop(); talk = net.talk = 0; }
+            calls = !talk && (net.in.flags & (F_HEARD | F_TALK | F_READY)) == (F_HEARD | F_READY) ? calls + 1 : 0;      /* both announcers finish */
+            if (calls > 15) break;
+            if (now & P_B && !calls) { at = OPTIONS; clear_rows(6, 22); }
         } else if (at == SOUNDS) {
             if (sound_test(now, songs)) { clear_rows(6, 22); at = OPTIONS; }
         } else if (at == CARS) {
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
-            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; say_car(chosen, players != 1); }
-            if (now & P_B) { at = MODE; welcome = 0; say_stop(); mode.wait = 4; }
+            if (now & (P_START | P_A | P_C) && NET_TAKEN) net.refused = 90;
+            else if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; say_car(chosen, players != 1); }
+            if (now & P_B) { if (net.joined) { cable_close(); net.joined = 0; clear_rows(1, 1); } at = MODE; welcome = 0; say_stop(); mode.wait = 4; }
         } else if (at == GEARS) {                   /* as in the arcade: left or right, then the pedal */
             i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : board.manual;
             if (i != board.manual) { if (second) manual2 = i; else manual = i; board.step = board.away = 0; }
@@ -4077,19 +4116,7 @@ SMALL static void menu(int songs)
             if (row == 6 && now & (P_A | P_C)) { clear_rows(6, 22); at = SOUNDS; test.tune = T_NONE; continue; }
             if ((now & P_START) || (row == 7 && now & (P_A | P_C))) {
                 if (!players) { if (!talk) break; leaving = 1; at = POSE; dim = 0; clear_rows(6, 22); continue; }
-                if (players == 2) {
-                    clear_rows(6, 22); at = CALLING; calls = lost = 0;
-                    net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;
-                    net.out.dice = (net.out.dice + 1) * 1103515245 + (timer() << 8) + t;
-                    cable_open();
-#ifdef LINK_TEST
-                    for (i = 0; i < 3; i++) link_took[i] = cable_try(i);
-                    hud_print(12, 7, "LINK TEST 2");
-#endif
-                    hud_print(8, 9, "JOIN TWO CONSOLES WITH"); hud_print(8, 10, "A LINK CABLE, AND PICK"); hud_print(8, 11, "LINK PLAY ON BOTH.");
-                    hud_print(8, 17, "B: BACK");
-                    continue;
-                }
+                if (players == 2) { clear_rows(6, 22); at = WAITING; calls = 0; continue; }
                 at = SECOND; second = 1; dim = 0;
                 clear_rows(6, 22);
                 hud_print(10, 1, PICK_CAR); continue;
@@ -4100,8 +4127,8 @@ SMALL static void menu(int songs)
     save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour | lock30 << 1 | swapped[0] << 2 | swapped[1] << 3 | manual2 << 7;
     save_store();                                   /* the options too, if they changed */
     entry[0].ticks = entry[1].ticks = 0;
-    if (at == CALLING) {                            /* the same car twice: the guest takes the next one */
-        net.guest = net.in.dice > net.out.dice;
+    if (at == WAITING) {                            /* the same car twice should not happen: the guest takes the next one */
+        net.joined = net.tell = 0;
         i = net.in.by;
         if (i == chosen) { if (net.guest) chosen = (chosen + 1) & 7; else i = (i + 1) & 7; }
         mate = mate_of(i); net.quiet = 0;

@@ -18,7 +18,6 @@
 #define SBYCR R8(0xFFFFFE91)
 #define SCU_IMS R32(0x25FE00A0)
 #define SCU_IST R32(0x25FE00A4)
-#define SYS_IMS R32(0x26000348)                     /* what the console's own program last wrote to it */
 enum { TIE = 0x80, RIE = 0x40, TE = 0x20, RE = 0x10, TDRE = 0x80, RDRF = 0x40, ERRORS = 0x38, SPEED = 7, ROOM = 512, VECTOR = 0x60 };
 
 static u8 rx[ROOM] FAR, tx[sizeof(Packet)] FAR;
@@ -44,21 +43,24 @@ static void __attribute__((interrupt_handler)) on_byte(void)
     SSR;                                            /* the write is done before it returns */
 }
 
+/* An interrupt from outside that was asked for before the mask went on still comes once: the mask does not take it back */
+static void __attribute__((interrupt_handler)) ignored(void) { }
+
 static void mask(u32 level) { __asm__ volatile ("ldc %0, sr" : : "r" (level << 4) : "t"); }
 
 void cable_open(void)
 {
     volatile int i;
     if (is_open) cable_close();
-    cable.power = SBYCR; SBYCR &= 0xDE;                                  /* the port has its clock */
+    SBYCR &= 0xDE;                                  /* the port has its clock */
     SCR = 0; SMR = 0; BRR = SPEED;
     for (i = 0; i < 400; i++) ;                     /* at least one bit's time */
     SSR; SSR = TDRE;                                /* no byte, no errors */
     wr = rd = 0; tx_at = sizeof(Packet); tx_still = 0;
-    cable = (CableState){ .power = cable.power };
-    SCU_IMS = 0xBFFF; SCU_IST;                      /* nothing from outside the processor: the blanking has the same level */
+    cable = (CableState){ 0 };
+    SCU_IMS = 0xBFFF; SCU_IST;                      /* nothing from outside the processor: the blanking has the same level. It stays so afterwards, or the next one to come would be waiting when this is called again */
     __asm__ volatile ("stc vbr, %0" : "=r" (old_table));
-    for (i = 0; i < 128; i++) table[i] = i >= VECTOR && i < VECTOR + 3 ? (u32)on_byte : old_table[i];
+    for (i = 0; i < 128; i++) table[i] = i < 0x40 || i >= VECTOR + 3 ? old_table[i] : i < VECTOR ? (u32)ignored : (u32)on_byte;
     __asm__ volatile ("ldc %0, vbr" : : "r" (table) : "memory");
     VCRA = VECTOR << 8 | (VECTOR + 1); VCRB = (VECTOR + 2) << 8 | (VECTOR + 2);
     IPRB |= 0xF000;
@@ -74,7 +76,6 @@ void cable_close(void)
     mask(15);
     SCR = 0; SCR; IPRB &= 0x0FFF;
     __asm__ volatile ("ldc %0, vbr" : : "r" (old_table));
-    SCU_IMS = SYS_IMS;
     is_open = 0;
 }
 
@@ -89,9 +90,10 @@ int cable_poll(Packet *in)
     cable.came = end;
     while (end - rd >= sizeof(Packet)) {
         u16 a = 1, b = 0;
-        if (at(rd) != 0xA5 || at(rd + 1) != 0x5A || at(rd + 2) != CABLE_VERSION) { rd++; continue; }
+        if (at(rd) != 0xA5 || at(rd + 1) != 0x5A) { rd++; continue; }
         for (i = 0; i < (int)sizeof(Packet) - 2; i++) { a = (a + at(rd + i)) & 255; b = (b + a) & 255; }
         if (at(rd + i) != b || at(rd + i + 1) != a) { rd++; continue; }
+        if (at(rd + 2) != CABLE_VERSION) { cable.other = at(rd + 2); rd++; continue; }
         for (i = 0; i < (int)sizeof(Packet); i++) ((u8 *)in)[i] = at(rd + i);
         rd += sizeof(Packet); got = 1; cable.good++;
     }
@@ -117,30 +119,4 @@ void cable_send(Packet *out)
 #ifdef LINK_TEST
 /* For the test disc. The last N bytes that came */
 void cable_last(u8 *to, int n) { u32 end = wr; while (n--) *to++ = at(end - 1 - n); }
-
-/* How long 32 bytes take to go, in steps of the timer (4.8 us): about 2400 if all is well. HOW 0, 1: by DMA as until 1.3.1, asked by level or by edge; 2: by interrupts.
-   0xFFFF: they never went. Needs no cable. With the port open; nothing else is sent meanwhile. */
-static u16 now(void) { u16 h = R8(0xFFFFFE12); return h << 8 | R8(0xFFFFFE13); }
-u32 cable_try(int how)
-{
-    u16 from, t = 0;
-    volatile int i;
-    while (!(SSR & 4) && ++t) ;                     /* the port is quiet */
-    for (i = 0; i < (int)sizeof(Packet); i++) tx[i] = 0x55;
-    from = now();
-    if (how == 2) { tx_at = 0; SCR = TIE | RIE | TE | RE; while (tx_at < (int)sizeof(Packet)) if ((u16)(now() - from) > 8000) { t = 0xFFFF; break; } }
-    else {
-        mask(15);                                   /* or the interrupt would take the request */
-        R32(0xFFFFFFB0); R32(0xFFFFFFB0) = 1; R32(0xFFFFFF9C); R32(0xFFFFFF9C) = 0;
-        R32(0xFFFFFF90) = (u32)tx | 0x20000000; R32(0xFFFFFF94) = 0xFFFFFE03; R32(0xFFFFFF98) = sizeof(Packet); R8(0xFFFFFE72) = 2;
-        R32(0xFFFFFF9C) = 0x1001 | how << 6;
-        SCR = TIE | TE | RE;
-        while ((R32(0xFFFFFF9C) & 3) == 1) if ((u16)(now() - from) > 8000) { t = 0xFFFF; break; }
-    }
-    from = now() - from;
-    SCR = RIE | TE | RE;
-    if (how != 2) { R32(0xFFFFFF9C); R32(0xFFFFFF9C) = 0; R32(0xFFFFFFB0) = 0; mask(14); }
-    tx_at = sizeof(Packet);
-    return t == 0xFFFF ? t : from;
-}
 #endif
