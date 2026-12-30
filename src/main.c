@@ -502,7 +502,8 @@ static FAR struct {
     int guest, running, quiet, heard, said;         /* running: the other one is in the race too; quiet: ticks since a packet came */
     int pauses, picks, sides, goal, mine;           /* as in the packets; goal: the other's time, mine: ours */
     s32 back;                                       /* segments << 15 the road was made longer by */
-    int talk, joined, tell, refused;                /* our announcer still speaks in the menus; joined: both go through the menus together; tell: F_PICKED, F_READY of ours */
+    int talk, joined, tell;                         /* our announcer still speaks in the menus; joined: both go through the menus together; tell: F_PICKED, F_READY of ours */
+    int look, twin;                                 /* net_mate() */
     const char *say; int alone;                     /* a race begun over the cable stays without rivals */
 } net;
 #define NET_X (net.guest ? 70 : -70)
@@ -674,7 +675,14 @@ static void net_end(const char *why)
     if (!finished) place = net.goal ? 2 : 1;
 }
 
-static int mate_of(int by) { return by == 8 ? 0 : by < chosen ? by : by > chosen ? by - 1 : chosen ? chosen - 1 : 0; }
+/* The rival who drives a car like the other player's. The ninth has no small pictures: it looks like the yellow one. A car file has seven others,
+   not the player's own; then the first of them gets its pictures, see twin_pictures(). */
+COLD static void net_mate(int by)
+{
+    net.look = by & 7; mate = net.look - (net.look > chosen);
+    net.twin = net.look == chosen || mate >= RIVALS;
+    if (net.twin) mate = 0;
+}
 
 #ifdef LINK_TEST                                    /* the test disc shows what goes over the cable, in the lobby and in the race */
 COLD static void link_show(int y, int all)
@@ -767,13 +775,12 @@ SMALL static void net_tell(int mode)
 /* The menus. The cable comes first, then both pick their cars while they are joined, each on their own screen. */
 COLD static void net_join(u32 seed)
 {
-    net.heard = net.pauses = net.running = net.mine = net.quiet = net.joined = net.tell = net.refused = 0; net.in.flags = 0;
+    net.heard = net.pauses = net.running = net.mine = net.quiet = net.joined = net.tell = 0; net.in.flags = 0;
     net.out.dice = (net.out.dice + 1) * 1103515245 + seed;
     cable_open();
 }
 
 #define NET_TAKES (net.joined && net.in.flags & F_PICKED)       /* the other one has taken a car */
-#define NET_TAKEN (NET_TAKES && net.in.by == chosen)      /* the other one has this car */
 /* Once per field: listen and tell. The top line says what the other player does. */
 static const char *const car_name[9];
 COLD static void net_menu(void)
@@ -789,7 +796,6 @@ COLD static void net_menu(void)
     parts[0] = net.guest ? "PLAYER 1  " : "PLAYER 2  ";
     parts[1] = car_name[net.in.by < 9 ? net.in.by : 0];
     parts[2] = net.in.flags & F_READY ? "  READY" : net.in.flags & F_PICKED ? "  PICKED" : "  ?";
-    if (net.refused) { net.refused--; parts[0] = "THE OTHER PLAYER"; parts[1] = " HAS THIS CAR"; parts[2] = ""; }
     for (i = 0; i < 3; i++) { const char *s = parts[i]; while (*s) *p++ = *s++; }
     while (p < b + 34) *p++ = ' ';
     *p = 0; hud_print(3, 1, b);
@@ -1279,7 +1285,7 @@ static void game_step(u16 pad)
 }
 
 /* Two players side by side push each other away; one who runs into the back of the other is slowed and gives a shove. */
-static void players_touch(void)
+COLD static void players_touch(void)
 {
     static int quiet;
     s32 dz = (foe.car_pos >> 8) - (car_pos >> 8), dx = foe.car_x - car_x, push = dx > 0 ? 8 : -8;
@@ -1377,7 +1383,7 @@ SMALL static void movers_reset(void)
     nmovers = i;
 }
 
-static void movers_step(void)
+COLD static void movers_step(void)
 {
     int i, seg = lead_pos >> 15, last = trail_pos >> 15;
     for (i = 0; i < nmovers; i++) {
@@ -1571,7 +1577,7 @@ SMALL static int spray_kind(int right)
 /* wheel: where each wheel is, x and y. The pictures are for the left one. Returns 0 if there is nothing for one of them */
 /* The cloud from below the car (model 68), first is the first of its pictures: only what can be seen of it on the screen is stored.
    Split screen has no room for them, and shows the wheels' smoke at the same places. */
-static void draw_puff(const CarView *first)
+COLD static void draw_puff(const CarView *first)
 {
     static const s8 at[4][2] = { { -9, -3 }, { -18, -2 }, { -22, 3 }, { -28, 8 } };                 /* split screen: middle and top */
     const CarView *p = first + puff - 1;
@@ -2310,7 +2316,7 @@ COLD static void sound_rivals(void)
         d = (r->speed - speed) / 256; if (d > 60) d = 60; if (d < -60) d = -60;     /* lower once it is going away */
         step += r->pos > car_pos ? -d : d;
         x = (r->x - car_x) >> 5; pan = x < 0 ? -x : x; if (pan > 5) pan = 5;
-        sound_other(n, engine[i < chosen ? i : i + 1], step, 10 + (near >> 13), x < 0 ? 0x10 | pan : pan);
+        sound_other(n, engine[linked ? net.look : i < chosen ? i : i + 1], step, 10 + (near >> 13), x < 0 ? 0x10 | pan : pan);
     }
 }
 
@@ -4014,7 +4020,6 @@ SMALL static void menu(int songs)
             net.talk = talk != 0; net.tell = at == WAITING ? F_PICKED | F_READY : at > CARS ? F_PICKED : 0;
             net_menu();
             if (!net.heard) { net.joined = calls = 0; at = CALLING; dim = 190; welcome = 0; say_stop(); clear_rows(1, 26); now = 0; }
-            else if (at == GEARS && net.guest && NET_TAKEN) { at = CARS; net.refused = 90; }      /* both in the same moment */
         }
         if (leaving) { if (!talk || now & (P_START | P_A | P_C)) break; now = 0; }  /* the race, once the announcer is done; a button cuts him short */
         if (welcome && !--welcome) say_line((void *)SAY_WIDE, SAY_WELCOME, timer());
@@ -4105,8 +4110,7 @@ SMALL static void menu(int songs)
         } else if (at == CARS) {
             if (now & P_RIGHT) chosen = (chosen + 1) % CARS_ALL;
             if (now & P_LEFT) chosen = (chosen + CARS_ALL - 1) % CARS_ALL;
-            if (now & (P_START | P_A | P_C) && NET_TAKEN) net.refused = 90;
-            else if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; say_car(chosen, players != 1); }
+            if (now & (P_START | P_A | P_C)) { at = GEARS; board.t = board.away = 0; board.step = manual ? 0 : 8; welcome = 0; say_car(chosen, players != 1); }
             if (now & P_B) { if (net.joined) { cable_close(); net.joined = 0; clear_rows(1, 1); } at = MODE; welcome = 0; say_stop(); mode.wait = 4; }
         } else if (at == GEARS) {                   /* as in the arcade: left or right, then the pedal */
             i = now & P_RIGHT ? 1 : now & P_LEFT ? 0 : board.manual;
@@ -4159,17 +4163,39 @@ SMALL static void menu(int songs)
     save.manual = manual; save.easy = easy; save.two = players; save.by = chosen; save.by2 = chosen2; save.music = music; save.pad = tour | lock30 << 1 | swapped[0] << 2 | swapped[1] << 3 | manual2 << 7;
     save_store();                                   /* the options too, if they changed */
     entry[0].ticks = entry[1].ticks = 0;
-    if (at == WAITING) {                            /* the same car twice should not happen: the guest takes the next one */
-        net.joined = net.tell = 0;
-        i = net.in.by;
-        if (i == chosen) { if (net.guest) chosen = (chosen + 1) & 7; else i = (i + 1) & 7; }
-        mate = mate_of(i); net.quiet = 0;
+    if (at == WAITING) {
+        net.joined = net.tell = net.quiet = 0;
+        net_mate(net.in.by);
     }
     net.alone = linked;
 leave:
     second = 0;
     say_stop();
     music_play(T_NONE);
+}
+
+/* Link play: the other player has the same car as this one. Another car's file has its three pictures as a rival; they take the place of the first
+   rivals here. Straight and turning lie together, turning hard further back (convert_car.py). */
+COLD static void twin_pictures(void)
+{
+    char name[] = "CAR0.BIN";
+    const CarHead *from = (const CarHead *)TEX_MEM;
+    const CarView *v;
+    CarView *w = (CarView *)&other_view[0][0];
+    u32 to = 0;
+    int i;
+    name[3] += (net.look + 1) & 7;
+    load(name, TEX_MEM);
+    v = (const CarView *)(TEX_MEM + from->views) + 3 * (net.look > 6 ? 6 : net.look);
+    for (i = 0; i < 3; i++, v++, w++) {
+        const Tex *a = (const Tex *)(TEX_MEM + from->info) + v->tex;
+        Tex *b = (Tex *)CAR(info) + w->tex;
+        u32 colours = a->addr - a->lut, size = (colours + a->w * a->h / 2 + 31) & ~31;
+        if (i != 1) to = b->lut;
+        copy32((u32)CAR(tex) + to, (const u8 *)from + from->tex + a->lut, size);
+        b->lut = to; b->addr = to + colours; b->w = a->w; b->h = a->h; w->x = v->x; w->y = v->y;
+        to += size;
+    }
 }
 
 SMALL static void load_car(int n)                         /* for the player at hand; the engine sound is always the first player's */
@@ -4187,6 +4213,7 @@ SMALL static void load_car(int n)                         /* for the player at h
         sound_engine((const void *)TEX_MEM, size);
     }
     car_normal = CAR(normal); car_count = CAR(count); car_anim = CAR(anims); crash_rows = CAR(rows); gears = CAR(gears); others = CAR(others); other_view = CAR(views);
+    if (linked && net.twin) twin_pictures();
     CAR_VRAM = (who ? foe.vram : 0x80000) - car->tex_bytes;
     copy32(VDP1_VRAM + CAR_VRAM, CAR(tex), car->tex_bytes);
     if (!two) { char crew[] = "THROW0.BIN"; crew[5] += n; load(crew, THROW_MEM); }
