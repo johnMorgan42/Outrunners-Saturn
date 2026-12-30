@@ -54,7 +54,7 @@ static u16 slot_start(int slot, int id, int loops)
     const volatile Snd *s = &SND[id];
     u32 at = s->start;
     SLOT(slot, 0x02) = at;
-    SLOT(slot, 0x04) = 0;
+    SLOT(slot, 0x04) = loops ? s->loop : 0;
     SLOT(slot, 0x06) = s->length - 1;
     SLOT(slot, 0x08) = 0x1F;                        /* straight to full level and stay there */
     SLOT(slot, 0x0A) = 0x1F;
@@ -67,12 +67,39 @@ static u16 slot_start(int slot, int id, int loops)
     return (loops ? 0x20 : 0) | (s->eight ? 0x10 : 0) | (at >> 16 & 15);
 }
 
+/* The crowd's cheer comes in, goes round for as long as the arcade's and fades: 390/60 s, then 26 dB a second, which the sound chip does by itself.
+   Two can be heard at once, as there. A third only makes one of them last longer. */
+#define CHEER 27                                    /* its two slots */
+static int cheer[2];
+
+void cheer_step(int fields)                         /* 60 a second */
+{
+    int i;
+    for (i = 0; i < 2; i++) if (cheer[i] && (cheer[i] -= fields) <= 0) { cheer[i] = 0; SLOT(CHEER + i, 0) = 0x1000 | (SLOT(CHEER + i, 0) & 0x7FF); }
+}
+
+static void cheer_start(void)
+{
+    int i = cheer[0] > cheer[1], slot = CHEER + i;  /* the one that ends first */
+    volatile int spin = 60;
+    u16 c;
+    if (!cheer[i]) {
+        SLOT(slot, 0x0A) = 0x1F; SLOT(slot, 0) = 0x1000 | (SLOT(slot, 0) & 0x7FF);
+        while (spin--) ;
+        c = slot_start(slot, S_CROWD, 1);
+        SLOT(slot, 0x0A) = 15 << 10 | 11;
+        SLOT(slot, 0) = 0x1800 | c;
+    }
+    cheer[i] = 390;
+}
+
 void sound_play(int id)
 {
     int slot = ONE_SHOTS + next_shot;
     volatile int spin = 60;
     u16 c;
     if (id < 0) return;
+    if (id == S_CROWD) { cheer_start(); return; }
     next_shot = (next_shot + 1) & 7;
     SLOT(slot, 0) = 0x1000 | (SLOT(slot, 0) & 0x7FF);   /* stop what it played before */
     while (spin--) ;
@@ -119,11 +146,12 @@ void sound_other(int n, int kind, int step, int quiet, int pan)
     if (quiet < NONE) SLOT(23 + n, 0x16) = 7 << 13 | pan << 8;
 }
 
-void sound_quiet(void)                              /* every looping sound off */
+void sound_quiet(void)                              /* every looping sound off; a cheer fades */
 {
     int i;
     for (i = 0; i < 5; i++) { voice = 0; sound_loop(i, 1024, NONE); voice = 18; sound_loop(i, 1024, NONE); }
     keep_loop(23, 0, 1024, NONE); keep_loop(24, 0, 1024, NONE);
+    cheer_step(999);
     voice = 0;
 }
 

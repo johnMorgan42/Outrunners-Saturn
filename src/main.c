@@ -3895,6 +3895,7 @@ SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
     static const char *const kind[] = { "EFFECT", "VOICE", "MUSIC" };
     const u32 *here = (const u32 *)SAY_MEM;
     int i, n, count[3];
+    cheer_step(1);
     count[0] = S_ELEPHANTS + 1; count[1] = here[0] + *(const u32 *)SAY_WIDE; count[2] = songs ? T_MAP + 1 : 1;
     if (now & P_DOWN) test.row = (test.row + 1) % 3;
     if (now & P_UP) test.row = (test.row + 2) % 3;
@@ -4881,7 +4882,7 @@ new_stage:
         if (tick > 150 && !crash.on && (i >> 1 == 20 || i >> 1 == 80)) crash_start(i >> 1 == 20 ? 10 : 15, -speed / 4, 300, 0);
         if (two) { trade(); if (tick > 150 && !crash.on && (i >> 1 == 24 || i >> 1 == 100)) crash_start(i >> 1 == 24 ? 15 : 10, -speed / 4, 300, 0); trade(); }
 #endif
-        wild_step(steps); ticker_step(steps); if (!demo_on) { say_race(); radio_step(steps); lap_step(steps); }
+        wild_step(steps); cheer_step(2 * steps); ticker_step(steps); if (!demo_on) { say_race(); radio_step(steps); lap_step(steps); }
         if (two) { act_half(steps); trade(); act_half(steps); trade(); } else act_frame(steps);
         if (LAST) { party_frame(); if (two) { trade(); party_frame(); trade(); } }
         sound_step();

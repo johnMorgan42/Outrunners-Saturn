@@ -4,6 +4,15 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# The crowd at the goal cheers for as long as the arcade's (for 1.5; tested in Mednafen only)
+
+- **The arcade** (sound 0x24, logged at the goals of eight other routes and both ends in Kenya, the same at each): once before the line, once on it, and twice, two fields apart, about 6 s after the car stops. One cheer comes in 0.5 to 1 s after
+  its code, holds until 6.6 s and fades by 26 dB a second. Two at once add up. One is 0.8 dB louder than Dream Flying there, two 3.8 dB, and it is loudest where the tune is, 700 to 4,000 Hz.
+- **Before**, the cheer was played at the same moments but was a recording of 2.8 s, so it was over soon after the line.
+- **Now** it is a come-in of 1.1 s and 1.34 s that go round, 36,622 bytes for 42,000. Sound slots 27 and 28 hold it for 390 fields, then the chip fades it. cheer_step() counts; sound_quiet() (pause, leaving the race) fades it at once.
+- **Quieter than the arcade on purpose**: about 3 dB below the song, as before, and about as loud as it when two sound together. At the arcade's level it hides Dream Flying.
+- SOUND.BIN has to be made again, or the program would take the old recording for the new kind: its loop field is where it goes round from.
+
 # A flicker near checkpoints, seen on a real Saturn (for 1.5; the fix has not run on one yet)
 
 - **What a film of 1.3 shows** (Japanese Saturn, one player, San Francisco to Ocean Bridge): dark dots in regular rows across the whole width, about 20 lines high, just above the middle, in one picture or two, right before the old
