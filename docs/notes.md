@@ -24,12 +24,18 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Pictures late in a whole race, by a program that counts them (pace in main.c): one player none of 15142, split screen 22 of 15425 (1.3.1: none, and 80 of 15168 on another road).
 - web/program is not that of 1.5 yet: for the release build it anew, and see "On the web page" below for what goes away. The converters' OUTRUNNERS_131 goes with it.
 
+# The view at forks, as steep as in the arcade (for 1.5)
+
+- Logged in MAME (0x20910A, 0x209108): around a fork the camera tilts by 248 of 4096 to the circle, 3 every 1/60 s, so in 42 ticks. The port had 138 in 36 ticks. How far it goes back was right already (19 / 128 of ten segments).
+  With it the road, the car's place and the sky's height (189 * tan + 34, also above 340 now) are those of the arcade, and the car's height needs nothing of its own there.
+- The opening stage's sign for west and east comes up and goes down a line every 1/60 s, as logged. At 60 pictures a second it was twice as fast, and stood over the car.
+- Tested in Mednafen: one player at 60 and 50 Hz through all forks of a route, split screen. Not tested with it: link play.
+
 # The car seen from higher or lower on hills (for 1.5)
 
 - **The arcade's rule** (0x78D3): each car has six pictures of every turn, from low behind to high above. Which one: (how far the camera looks down - 176 - the slope of the road under the car) / 48, from 0 to 5, 4096 to the circle.
   So more of the car's top is seen just over a crest and where the view goes up at a fork, and least on the way down. On a level road it is 1, 1, 2, 2, 2, 1, 4, 3 for the eight cars. The port always showed 0, the lowest, on level roads too.
 - Rule against 22,004 frames logged in MAME: 21,890 the same. The Saturn's own choice against the arcade's (yellow car, opening stage and San Francisco): 98 % the same, the rest one step beside it, for a moment.
-  At a fork the arcade looks down more steeply than the port's view does, so height_of() gets the difference there.
 - **Memory**: six heights of a car are too much for picture memory. HILLn.BIN (one player) and HALFn.BIN (split screen) hold them packed in work memory (convert/hills.py, squeeze()), where the car file's pictures lay after they went to picture memory.
   hill() in main.c unpacks the one that is shown into one of two places in picture memory. At 60 pictures a second the car is unpacked in one picture and the crew in the next: both at once made one picture in 6000 late with the pink car.
 - **Virtua Formula** has six new heights, drawn from its model 3 degrees apart.

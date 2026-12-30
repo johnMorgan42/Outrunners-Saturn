@@ -463,7 +463,7 @@ static FAR struct Other_player {
 } foe;
 static s32 lead_pos, trail_pos;                     /* car_pos of whoever is in front, and of the other */
 static int last_speed, winner;
-static int pull;                                    /* 0 to 36: how far the view is pulled back around a fork */
+static int pull;                                    /* 0 to PULL: how far the view is pulled back around a fork */
 static int pull_was, foe_pull_was, go_was;          /* before the last step */
 static int behind;                                  /* how long before the newest step of the game the picture being drawn is: 0 to 9 tenths of a step */
 #define PULL10 (STEP * pull - (pull - pull_was) * behind)
@@ -1733,7 +1733,7 @@ SMALL static void draw_sign(void)
     Cmd *c;
     if (stage || seg < 454 || link.state >= L_STAGE) { up[who] = 0; return; }
     s = SECT(sprays); t = &tex_info[s->sign];
-    if (seg <= 592) { if (up[who] < 60) up[who] += 2; } else if (up[who]) up[who] -= 2;
+    for (h = fast ? 1 : 2; h; h--) if (seg <= 592) up[who] += up[who] < 60; else up[who] -= up[who] > 0;     /* a line every 1/60 s */
     if (!up[who] || !tex_at[s->sign]) return;
     h = up[who] - 2 < 57 ? up[who] - 2 : 57;
     if (h < 1) return;
@@ -2027,7 +2027,7 @@ SMALL static void draw_flag(int x, int y, s32 f)    /* the foot of the car, and 
 /* Before the start the view flies up to the car from behind: how far it still has to go, measured in the arcade.
    It is also pulled back, and up, from well before every fork until some way behind it. And when the car leans back it stays behind,
    so that the car gets smaller, and comes nearer when it is braked hard (0xA667). */
-#define PULL 36                                     /* ticks */
+#define PULL 42                                     /* ticks */
 static s32 view_back(void)
 {
     int m = FLIGHT10;
@@ -2036,7 +2036,7 @@ static s32 view_back(void)
 static s32 view_tilt(void)                          /* and how much steeper it looks down, 4096 to the circle: at first from high above */
 {
     int m = FLIGHT10;
-    return m <= 0 ? PULL10 * 69 / (5 * PULL) + squat : m < 140 ? m * 9 / 20 : 23 + m * 17 / 60;
+    return m <= 0 ? PULL10 * 124 / (5 * PULL) + squat : m < 140 ? m * 9 / 20 : 23 + m * 17 / 60;
 }
 
 COLD static void pull_step(void)                   /* once per tick and player */
@@ -2163,7 +2163,7 @@ static void draw_frame(View *v)
     s32 yaw = lerp(r[0].yaw, r[0].yaw + ((s16)((r[1].yaw - r[0].yaw) << 4) >> 4), q);
     u32 vyaw16 = r[0].vyaw + (s32)(((s16)(r[1].vyaw - r[0].vyaw) * q) >> 15);
     s32 base = CAR_TILT + view_tilt(), vpit = lerp(r[0].vpitch, r[1].vpitch, q) / 16 + (base < 192 ? 192 : base > 512 ? 512 : base), vyaw = (vyaw16 + 8) >> 4;
-    height[who] = height_of(car_pos >> 15, vpit + PULL10 * 11 / PULL);        /* near a fork the arcade looks down more steeply than this view */
+    height[who] = height_of(car_pos >> 15, vpit);
     s32 sy = SIN(vyaw), cy = COS(vyaw), sp = SIN(vpit), cp = COS(vpit);
     /* camera: 192 units behind the car, 1/16 unit precision */
     s32 cx = lerp(r[0].x << 4, r[1].x << 4, q) + ((car_x * COS(yaw)) >> 10) - (s32)(((s64)sy * cp * 192) >> 24);
@@ -2228,7 +2228,7 @@ static void draw_frame(View *v)
     else if (spinning == 0) spinning = 1;
     else if (spinning == 1 && swap_now == swap_count - 1 && (u16)(vyaw16 + 256) < 512) spinning = 2;
     v->bg_x = 864 + (spinning == 1 ? (s32)((s16)vyaw16 >> 4) : (s32)(vyaw16 >> 6));
-    v->bg_y = vpit > 340 ? 104 + (vpit - 232) * 93 / 256 : 189 * sp / cp + 34;      /* the arcade's own scroll, logged */
+    v->bg_y = vpit > 340 ? 104 + (vpit - 232) * 93 / 256 + (vpit > 390 ? (vpit - 390) * PULL10 / (80 * PULL) : 0) : 189 * sp / cp + 34;      /* the arcade's own scroll, logged */
     if (v->bg_y < 0) v->bg_y = 0;
     if (v->bg_y > 310) v->bg_y = 310;
     if (!who) { v->near = near < 0 ? 0 : near; v->far = near < 0 ? 0 : far; }
