@@ -208,6 +208,7 @@ static void read_to(int buffer, u32 fad, int count)
 #define QUEUE 160
 #define MORE 130
 #define LOW 24
+#define EARLY_LOW 40                                /* nearly two seconds, when only the song is in a hurry. Much more, and a slow drive does nothing but go back and forth */
 static FAR struct { u32 fad, end; int n, on, reading, idle; } song;    /* fad: the next one to be played. n: how many wait. reading: how many there will be */
 
 static void job_start(void)
@@ -290,12 +291,10 @@ static void song_from(u32 fad)
     song.fad = fad; song.end = songs->song[music].end; song.on = 1; song.reading = song.n = 0;
 }
 
-/* Call once per frame: takes what the sound memory has room for, and reads on when the disc is free or the song needs it. */
-static void song_step(void)
+/* Takes what the sound memory has room for. Returns 0 if the disc drive does not say how much waits. */
+static int song_feed(void)
 {
-    u32 next;
-    int n;
-    if (!cmd(0x5100, 0, 1 << 8, 0) || res[0] & 0x8000) return;
+    if (!cmd(0x5100, 0, 1 << 8, 0) || res[0] & 0x8000) return 0;
     if (res[3] != song.n) song.idle = 0;
     song.n = res[3];
     while (song.n && stream_room()) {
@@ -307,12 +306,21 @@ static void song_step(void)
         song.n--; song.reading -= song.reading > 0;
         if (++song.fad >= song.end) song.fad = songs->song[music].start;
     }
+    return 1;
+}
+
+/* Call once per frame: feeds the song, and reads on when the disc is free or the song needs it. */
+static void song_step(void)
+{
+    u32 next;
+    int n;
+    if (!song_feed()) return;
     if (song.reading) {
         if (song.n < song.reading && ++song.idle < 90) return;
         song.reading = 0;
         if (job.left) { job_start(); return; }
     }
-    if (song.n >= (job.left ? LOW : MORE)) return;
+    if (song.n >= (!job.left ? MORE : job.slack ? EARLY_LOW : LOW)) return;
     next = song.fad + song.n;                                   /* what waits may already go round to the start */
     if (next >= song.end) next -= song.end - songs->song[music].start;
     n = QUEUE - song.n;
@@ -322,17 +330,19 @@ static void song_step(void)
     song.reading = song.n + n; song.idle = 0;
 }
 
-/* Files in one go while a song plays on, from the goal through the loading to the map: the two take turns as in a race. Returns 0 if none plays. */
+/* Files in one go while a song plays on, from the goal through the loading to the map: the two take turns as in a race. Returns 0 if none plays.
+   The song is fed whatever the file does: a Saroo has everything there at once, so many small reads end one after the other without a wait. */
 static int read_beside(u32 fad, void *dst, int count, void (*progress)(int))
 {
     if (!song.on) return 0;
     job.fad = fad; job.left = count; job.to = dst; job.slack = 1; job.still = 0;
+    song_step();                                                /* first of all, if it runs low */
     job_start();
     while (job.left) {
         int left = job.left;
         while (R16(0x25F80004) & 8) ;                           /* once per field */
         while (!(R16(0x25F80004) & 8)) ;
-        do { left = job.left; cd_step(); } while (job.left && job.left < left);
+        do { left = job.left; cd_step(); if (song.on && stream_room()) song_feed(); } while (job.left && job.left < left);
         if (song.on && job.left) song_step();                   /* between two files it would fetch more each time, and the drive go back and forth */
         if (progress) progress(count - job.left);
     }

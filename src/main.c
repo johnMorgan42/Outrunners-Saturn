@@ -4098,7 +4098,9 @@ SMALL static void menu(int songs)
     }
     loading_close();
     copy32(VDP1_VRAM + 0x4000, RING(7), RING_AT[8]);
+    music_step();                                   /* there is no other chance for a while */
     if (way_new) copy32(VDP1_VRAM + CLOSE_TEX, CLOSE(7), CLOSE_AT[8]);
+    music_step();
     if (!loaded) {
         loaded = 1; save_load(); tour = save.pad & 1; lock30 = save.pad >> 1 & 1; swapped[0] = save.pad >> 2 & 1; swapped[1] = save.pad >> 3 & 1;
         manual = save.manual; manual2 = save.pad >> 7; easy = save.easy > 2 ? 0 : save.easy; players = save.two > 2 ? 0 : save.two; two = players == 1; chosen = save.by; chosen2 = save.by2;

@@ -172,12 +172,12 @@ void sound_engine(const void *file, u32 size)
 #define SAMPLES 16384
 #define VOICE 25
 #define SECTOR 1984
-static int ring_at, ring_on, ring_quiet;
+static int ring_at, ring_on, ring_quiet, ring_room;    /* ring_room: how much there was, which only grows until more is written */
 
 void stream_stop(void)
 {
     SLOT(VOICE, 0) = 0x1000 | (SLOT(VOICE, 0) & 0x7FF);
-    ring_at = ring_on = 0;
+    ring_at = ring_on = ring_room = 0;
 }
 
 void stream_quiet(int q) { ring_quiet = q; SLOT(VOICE, 0x0C) = q; }     /* 0: loud, each step 3/8 dB less */
@@ -188,7 +188,8 @@ int stream_room(void)                               /* for another sector? */
     if (ring_on) {
         R16(0x25B00408) = VOICE << 11;              /* which quarter it is playing; the one it is in may not be touched */
         room = ((R16(0x25B00408) >> 7 & 15) * 4096 - ring_at) & (SAMPLES - 1);
-        if (room > 12288 + 2048) { stream_stop(); room = SAMPLES; }     /* nearly caught up: silence until there is more */
+        if (room > 12288 + 2048 || room < ring_room) { stream_stop(); room = SAMPLES; }     /* nearly caught up, or already past: silence until there is more */
+        else ring_room = room;
     }
     return room >= SECTOR + 16;
 }
@@ -201,6 +202,7 @@ __attribute__((optimize("Os"))) static void stream_go(void)
     SLOT(VOICE, 0x0E) = SLOT(VOICE, 0x10) = SLOT(VOICE, 0x12) = SLOT(VOICE, 0x14) = 0;
     SLOT(VOICE, 0x16) = 7 << 13;
     SLOT(VOICE, 0) = 0x1820 | RING >> 16;
+    R16(0x25B00408) = VOICE << 11;                  /* stream_room() asks where it is */
     ring_on = 1;
 }
 
@@ -236,7 +238,8 @@ void stream_sector(volatile u32 *from)
             d[1] = ((s8)(v >> 8) * up) << 16 | ((s8)v * up & 0xFFFF);
         }
     }
-    if (!ring_on && ring_at >= 4 * SECTOR) stream_go();
+    if (ring_on) ring_room -= SECTOR;
+    else if (ring_at >= 4 * SECTOR) stream_go();
 }
 
 /* The announcer: 4 bits a sample, unpacked a little ahead of the voice that plays a small ring (convert_voices.py). */

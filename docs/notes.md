@@ -4,6 +4,20 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Songs skipped on the loading screen after a race, on a real Saturn with a Saroo (for 1.5; the fix has run in Mednafen only)
+
+- **What two films of Test 2 show**, their sound compared with the song files: after the goal (Dream Flying) and after Game Over (the race's song) the last 0.37 s, which is the whole ring in sound memory, came again, twice within half a second,
+  while the screen was black and just after. Nothing had been written to the ring for about 0.7 s.
+- **Cause**: read_beside() gave the song its turn only when a read was not finished at the first look, once per field. Looking files up takes some thirty reads of one sector. A Saroo has each one there by then, so the song got no turn at all.
+  An ordinary drive, and Mednafen, are late with nearly every one. stream_room() missed it too: a ring that has been round once more looks like a full one.
+- **Now** the song is fed after everything that is taken from the drive, and before a read begins. menu() feeds it between its long copies. stream_room() remembers how much room there was: if there is less without anything written, it has been
+  round, and the song stops until there is more instead of saying the same again.
+- **For slow drives**: while only files are read, the song is read on when 40 sectors (1.8 s) are left, not 24. With 64, a very slow drive did nothing but go back and forth. In a race it is still 24.
+- **Mednafen with another drive**: in cdb.cpp the sectors a second (150), the time to seek and the 256000 in SeekStart2() were made variable. 4000 sectors a second and 1% of the seek time load the menu in 2 s as the Saroo does, and Test 3 skips
+  there twice, as in the films. Now it does not. Longest time without feeding, of the 22 fields the ring holds: 33 before, 8 now.
+- Tested like that: the goal, Game Over, split screen, 50 Hz, stage changes and the pause at 4000 a second; the goal, Game Over and stage changes at 150; the goal and Game Over at 75 a second with seeks 2 to 3 times as long, where Test 3 was late, too.
+  Loading at the usual speed takes no longer. Not tested: a real Saturn, link play.
+
 # The crowd at the goal cheers for as long as the arcade's (for 1.5; tested in Mednafen only)
 
 - **The arcade** (sound 0x24, logged at the goals of eight other routes and both ends in Kenya, the same at each): once before the line, once on it, and twice, two fields apart, about 6 s after the car stops. One cheer comes in 0.5 to 1 s after
