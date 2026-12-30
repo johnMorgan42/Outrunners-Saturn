@@ -50,7 +50,7 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - Test 3 adds the longer cheer at the goal. Whole races in Mednafen again: one player at 60 Hz (2 pictures of 15063 late) and 50 Hz, split screen (22 of 15823 late), and link play with both consoles at the goal.
 - Test 4 adds the songs that no longer skip while loading. Whole races in Mednafen again: one player at 60 Hz and 50 Hz, split screen, link play. With a disc as fast as the Saroo, a whole race on Test 3 repeats the song's buffer twice on the loading screen after the goal; Test 4 repeats nothing, with one player and in split screen.
 - Test 4 runs well on a Japanese Saturn with a Saroo, and Dream Flying no longer skips there. Not tested: link play on two real Saturns, a real 50 Hz Saturn.
-- **The web page** makes 1.5 now: web/program is that of Test 4 to the byte. The tick box for Link Test 3, its program and the converters' OUTRUNNERS_131 are gone. 1.5 sends the same packets as Link Test 3 (version 3), without the figures on the screen (-DLINK_TEST in build.py's flags still compiles them).
+- **The web page** makes 1.5 now: web/program is that of Test 4 to the byte. The tick box for Link Test 3, its program and the converters' OUTRUNNERS_131 are gone. A disc built on it in Chromium (5:10) is Test 4's in 267 of 271 files. The others: the name in the boot header, SONG39.PCM and the cheer in SOUND.BIN, recorded anew and as loud, and TRACKS.BIN. Whole races on it at 60 Hz, 50 Hz and in split screen. 1.5 sends the same packets as Link Test 3 (version 3), without the figures on the screen (-DLINK_TEST in build.py's flags still compiles them).
 
 # The view at forks, as steep as in the arcade (for 1.5)
 
