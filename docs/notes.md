@@ -4,6 +4,15 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Outrunners 1.5, all of it together (test disc, not released)
+
+- Dream Flying, the speeds of the crowds, no hits from unseen cars (EASY and MEDIUM only), the way into the car selection, the turning clock and link play before the car selection, in one program.
+- **Room**: 20 bytes left in 0.BIN with its variables, 44 in 1.BIN. -DCOUNTS no longer fits: for the figures below it was built without its lines on the pause screen and without ring_mate().
+- Tested in Mednafen with the disc's own program: whole races that drive themselves, at 60 Hz (Kenya) and 50 Hz (Ocean Tunnel), split screen (Ocean Tunnel), one that ran out of time, the name entry and a second race after it.
+  DREAM FLYING was compared with SONG39.PCM from the goal to the title: no gap.
+- Pictures late in a whole race, by a program that counts them (pace in main.c): one player none of 15142, split screen 22 of 15425 (1.3.1: none, and 80 of 15168 on another road).
+- web/program is not that of 1.5 yet: for the release build it anew, and see "On the web page" below for what goes away. The converters' OUTRUNNERS_131 goes with it.
+
 # The way into the car selection, and the clock that turns (for 1.5)
 
 - **The way in**: in the arcade the camera stands close to the crowd under WELCOME!, and pulls straight back to the player's car. Logged in MAME: 62 fields still, then 24 back, the letters gone 3 fields before the end.
