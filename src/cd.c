@@ -148,7 +148,7 @@ __attribute__((optimize("Os"))) int cd_sectors(const char *list)
 
 /* ---------------------------------------------------------------- loading while the game goes on */
 static FAR struct { u32 at, sectors; } stage_file[120];             /* STAGEnn.BIN and .TEX, PAIRnn.BIN, PARTYn.BIN, SHOWn.BIN, SAYL.BIN, SAYCn.BIN: place and length */
-static struct { u32 fad; volatile u32 *to; int left, idle, last, still, alone, slack; } job;   /* still: for how long nothing has come. slack: 1 if it is asked twice as often. alone: the song has to wait */
+static FAR struct { u32 fad; volatile u32 *to; int left, idle, last, still, alone, slack; } job;   /* still: for how long nothing has come. slack: 1 if it is asked twice as often. alone: the song has to wait */
 
 /* Remember where the stage files are, so that no folder has to be read during a race. */
 int cd_index(void)
