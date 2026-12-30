@@ -1870,7 +1870,7 @@ SMALL static void draw_act(void)
 }
 
 /* The name of the song slides in at the bottom, waits two seconds and slides out, as in the arcade (0x19322). Another one chases it away. */
-extern const struct { u16 colours[8][16]; u32 letter[64][8]; struct { s16 x; char text[26]; } line[CHOICES]; } ticker_data;
+extern const struct { u16 colours[8][16]; u32 letter[64][8]; struct { s16 x; char text[26]; } line[CHOICES + 1]; } ticker_data;
 #define TICKER 0x3700
 static FAR struct { int phase, x, v, wait, wide, home; } ticker[2];
 static int ticker_on, ticker_tone, sign_here;       /* sign_here: which of the two signs is in the ticker's place, from 1 */
@@ -2294,7 +2294,7 @@ static const char *const song[] = { "MAGICAL SOUND SHOWER", "PASSING BREEZE", "S
     "BLOW YOUR COOL", "LOOKING FOR THE RAINBOW", "SPEED KING", "ADVENTURE", "SONIC CONTROL", "LAST WAVE", "JINGLE BELL", "MEGA RADIO STATION",
     "MEGA DRIVER", "TRAVEL SEAWARD", "DREAM FLYING", "MEGA DRIVE TITLE", "MEGA DRIVE CAR SELECT", "MEGA DRIVE MODE SELECT",
     "MEGA DRIVE FINISH", "MEGA DRIVE STAFF ROLL" };
-enum { T_NONE = -1, T_PICK = SONGS, T_LINE_UP, T_MAP };  /* the pieces after the songs */
+enum { T_NONE = -1, T_BEGIN = 38, T_GOAL, T_PICK = SONGS, T_LINE_UP, T_MAP };     /* BEGINNER START, the arcade's DREAM FLYING, and the pieces after the songs */
 #define OFF 255
 
 /* The computer's cars: the nearest of the first four and the nearest of the rest are heard, from the side they are on. */
@@ -2855,7 +2855,7 @@ SMALL static void radio_talk(int greet)
 
 SMALL static void radio_step(int steps)              /* 30 a second */
 {
-    if (music != RADIO || go_wait || time_up || finished) return;
+    if (music != RADIO || go_wait || time_up || winner) return;
     radio.t += steps;
     if (radio.part == 0) {
         if (stage != radio.stage) { radio.part = 2; radio.t = 0; }
@@ -3007,7 +3007,7 @@ SMALL static void loading_close(void)                /* over the word and out of
 {
     while (loading.x < 328 + 72 * two) {
         while ((u16)(timer() - loading.last) < SIXTIETH) ;
-        loading.last = timer(); loading.x += loading.x < LOAD_WORD ? 7 : 5; loading_draw();
+        loading.last = timer(); loading.x += loading.x < LOAD_WORD ? 7 : 5; loading_draw(); music_step();
     }
     loading.on = 0;
     video_init(); set_fade(255);
@@ -3790,7 +3790,7 @@ SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
         else if (n >= S_OTHERS && n < S_OTHERS + 7) sound_other(0, n - S_OTHERS, 1024, 10, 0);
         else sound_play(n);
     }
-    if (test.tune == SONGS - 1 && !--test.t) test.tune = T_NONE;      /* BEGINNER START is the one song that does not go round */
+    if (test.tune == T_BEGIN && !--test.t) test.tune = T_NONE;      /* BEGINNER START is the one song that does not go round */
     hud_print(14, 8, "SOUND TEST");
     for (i = 0; i < 3; i++) {
         char b[4] = { '0' + (test.n[i] + 1) / 10, '0' + (test.n[i] + 1) % 10, ' ', 0 };
@@ -3806,7 +3806,7 @@ SMALL static int sound_test(u16 now, int songs)     /* returns 1 to go back */
     {
         const char *p;
         char b[23];
-        n = test.n[2]; p = n < RADIO ? song[n] : n == JINGLE ? "RADIO JINGLE" : n < JINGLE ? "RADIO SONG" : n == SONGS - 1 ? "BEGINNER START" : n == T_PICK ? "CAR SELECTION"
+        n = test.n[2]; p = n < RADIO ? song[n] : n == JINGLE ? "RADIO JINGLE" : n < JINGLE ? "RADIO SONG" : n == T_BEGIN ? "BEGINNER START" : n == T_GOAL ? "DREAM FLYING, ARCADE" : n == T_PICK ? "CAR SELECTION"
             : n == T_LINE_UP ? "START LINE" : n == T_MAP ? "MAP" : song[n - JINGLE + RADIO];
         for (i = 0; i < 22; i++) b[i] = *p ? *p++ : ' ';
         b[22] = 0; hud_print(18, 15, b);
@@ -3836,9 +3836,7 @@ SMALL static void name_open(int by, int goal, u32 ticks, char *text)
 {
     int i;
     if (!naming.loaded) {
-        music_hold();
-        while (!cd_load("NAME.BIN", (void *)STAGE_MEM, 0)) ;
-        music_resume();
+        while (!cd_load("NAME.BIN", (void *)STAGE_MEM, 0)) ;      /* the song plays on beside it */
         naming.loaded = 1;
     }
     clear_rows(0, 27);
@@ -3953,6 +3951,8 @@ SMALL static void say_car(int n, int gears)          /* its name, and then the l
     else say_stop();
 }
 
+static int song_stays;                              /* after a race its last song plays through the loading */
+
 SMALL static void menu(int songs)
 {
     static const char PICK_CAR[] = "PLAYER 2, PICK A CAR", PICK_GEARS[] = "PLAYER 2, PICK GEARS", NO_TITLE[] = "                    ";
@@ -3961,10 +3961,11 @@ SMALL static void menu(int songs)
     static u8 loaded;
     int calls = 0, welcome = 0, told = 0, talk = 0, leaving = 0;  /* welcome: fields until the announcer says it */
     u16 old = 0xFFFF, now;
-    int i, row = 7, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = T_NONE;
+    int i, row = 7, t = 0, idle = 0, kept = 1, bright = 255, dim = 0, shown = -1, playing = !song_stays ? T_NONE : way_goal ? T_GOAL : T_NONE - 1;
     video_init();
     set_fade(255);
-    music_play(T_NONE);
+    if (!song_stays) music_play(T_NONE);
+    song_stays = 0;
     loading_open("|IDLE.BIN|MENU.BIN|BOARD.BIN|POSE.BIN|RING.BIN|TITLE.BIN|TITLE2.BIN|SAYM.BIN|SAYB.BIN|");
     load("IDLE.BIN", STAGE_MEM); mode_load();
     load("MENU.BIN", TEX_MEM); load("BOARD.BIN", BOARD_MEM); load("POSE.BIN", POSE_MEM); load("RING.BIN", RING_MEM); load("TITLE.BIN", TITLE_MEM);
@@ -4005,7 +4006,7 @@ SMALL static void menu(int songs)
             else if (want) menu_picture(want); else { title_open(); if (at == MODE || at == CALLING) title.t = 100; }
             shown = want; bright = 200;
         }
-        i = at == NAMING || at == ROUTES ? T_MAP : want != 3 && at != MODE && at != CALLING ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
+        i = at == NAMING || (at == ROUTES && way_goal) ? T_GOAL : at == ROUTES ? T_MAP : want != 3 && at != MODE && at != CALLING ? T_NONE : at == SOUNDS ? test.tune : at == OPTIONS && row == 2 ? song_file(music, 0) : T_PICK;
         if (i != playing && songs) music_play(playing = i);
         board.on = at >= GEARS && at != SECOND; board.posing = board.on && at != GEARS; board.manual = second ? manual2 : manual;
         ring.waiting = at == WAITING;
@@ -4379,7 +4380,7 @@ SMALL static void say_race(void)
         if (go_said == 2 && go_wait <= 30) { go_said = 3; say_line((void *)SAY_MEM, SAY_READY, timer()); }
     }
     if (!time_up) over = 0;
-    else if (!over && !finished) { over = 1; music_play(T_NONE); say_line((void *)SAY_MEM, SAY_OVER, timer()); }
+    else if (!over && !finished) { over = 1; say_line((void *)SAY_MEM, SAY_OVER, timer()); }
 }
 
 /* Only at 60 pictures a second, and only where the sprite chip would be late: rows of cliffs or trees stand behind each other. Every other one
@@ -4681,7 +4682,7 @@ new_stage:
             if (pause_race()) goto from_title;
             pad = pad_race(); old_pad = old_pad2 = 0xFFFF; last = timer(); due = STEP / 2;
         }
-        if (songs > 0 && !demo_on && ((pad & ~old_pad) & (P_L | P_R))) {       /* another song, at any time */
+        if (songs > 0 && !demo_on && !winner && ((pad & ~old_pad) & (P_L | P_R))) {       /* another song, at any time */
             music = (music + ((pad & P_R) ? 1 : songs - 1)) % songs; ticker_start(music);
             if (!go_wait) { music_play(song_file(music, stage)); radio_tune(); if (music == RADIO) radio_talk(1); }
         }
@@ -4700,6 +4701,7 @@ new_stage:
                 if (!winner && !demo_on) say_line((void *)SAY_MEM, SAY_WELL, timer());
                 if (!helped[who]) { entry[who].ticks = tick; entry[who].by = who ? chosen2 : chosen; entry[who].goal = stage; if (TOUR) tour_done(); }
                 net.mine = tick;
+                if (!winner && !demo_on && songs > 0) { stream_quiet(0); music_play(T_GOAL); ticker_start(CHOICES); }     /* until the names are entered, as in the arcade */
                 if (!winner) winner = who + 1;
                 if (two) place = winner == who + 1 ? 1 : 2;
             }
@@ -4776,7 +4778,7 @@ new_stage:
         continue;
 after_race:
         sound_quiet();                              /* or the engine goes on through the map and the menu */
-        next = 0; way_goal = winner > 0; way_new = !TOUR;
+        next = 0; way_goal = winner > 0; way_new = !TOUR; song_stays = songs > 0;
         for (i = 0; i <= two; i++) {
             if (titled) copy32(VDP1_VRAM + CAR_VRAM, CAR(tex), car->tex_bytes);     /* its tumbling pictures again */
             if (two) trade();

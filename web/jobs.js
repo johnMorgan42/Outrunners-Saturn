@@ -14,6 +14,7 @@ export const JOBS = [
   ...SONGS.map((c, i) => ({ name: `song ${i + 1}`, weight: 20, arcade: ["M" + c], run: [`convert_music REC GEN ${i}`, `convert_songs GEN ${i}`], out: `SONG${two(i)}.PCM` })),
   { name: "menu music", weight: 25, arcade: ["M0F", "M0A", "M0B"], run: ["convert_tunes REC GEN"], out: "TRACK1?.RAW" },
   { name: "radio jingle", weight: 5, arcade: ["MEE"], run: ["convert_radio REC GEN EE"], out: "SONG29.PCM" },
+  { name: "goal music", weight: 20, arcade: ["M10"], run: ["convert_radio REC GEN 10"], out: "SONG39.PCM" },
   // pictures
   ...STAGES.map(k => ({ name: `course ${k + 1}`, weight: 16, after: CARS, run: [`convert A T REF GEN ${k}`], out: `STAGE${two(k)}.BIN STAGE${two(k)}.TEX` + (k ? "" : " sin.bin") })),
   { name: "the pit crews", weight: 10, after: CARS, run: ["convert_party A T GEN"], out: "PARTY?.BIN THROW?.BIN" },

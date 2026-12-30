@@ -12,7 +12,7 @@ EM = ["-s", "MODULARIZE=1", "-s", "ALLOW_MEMORY_GROWTH=1", "-s", "ENVIRONMENT=we
 
 for kind in [k for k in ("program", "test") if k in what]:                                       # the port's own program, with zeros where pieces of the games go (src/crt0.s)
     import build; to, flags = {"program": (f"{WEB}/program", []), "test": (f"{WEB}/program/link-test", ["-DLINK_TEST"])}[kind]
-    SIZES = {"0.BIN": {"sin": 10240, "sign": 3264, "flag": 1888, "remarks": 576, "say83": 6968}, "1.BIN": {"ticker": 2864, "number": 5720, "arrow": 1536, "lap": 2960}}
+    SIZES = {"0.BIN": {"sin": 10240, "sign": 3264, "flag": 1888, "remarks": 576, "say83": 6968}, "1.BIN": {"ticker": 2892, "number": 5720, "arrow": 1536, "lap": 2960}}
     SYMBOL = {"remarks": "remark_times"}
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(f"{d}/gen"); os.makedirs(to, exist_ok=True)

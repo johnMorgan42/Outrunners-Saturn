@@ -32,6 +32,21 @@ Places such as 0x9DCC are addresses in the arcade's program.
   32 bytes take to go, in steps of 4.8 us: by DMA (level, edge) and by interrupts. About 2400 is right. That part needs neither a cable nor a second console.
 - Tested with two Mednafens joined, 50 with 60 Hz: finding each other, a race, back to the options and in again, the cable pulled in a race. Mednafen needed the serial port's interrupts and its real speed for this. Not tested: real consoles.
 
+# After 1.3.1, not released
+
+- **DREAM FLYING from the goal on.** The arcade plays its music code 0x10 when the car crosses the goal, shows the name, and lets it play through the finish scene, the map and the name entry; code 0x1E ends it as
+  the best times come (logged in MAME, two finished races; 0x0B, MEANING OF THE LIGHT, is only for the map after GAME OVER). Here the race's song went on to the end of the scene, and the map and the name entry always had 0x0B.
+  Now it is SONG39.PCM (T_GOAL; M10 in record.py, convert_radio.py: a round of 23.700 s, six of them) and line 20 of ticker.bin. In split screen it starts with the first car at the goal. L and R change nothing after that.
+  The sound test calls it DREAM FLYING, ARCADE. The Mega Drive's DREAM FLYING is still choice 14.
+- **GAME OVER** no longer stops the song, as in the arcade; it plays until the map's music begins.
+- **A song plays on while menu() loads** (song_stays): read_beside() in cd.c lets files and the song take turns, as in a race. cd_sectors() remembers where the files of its list are, so cd_load() does not look through the folder for
+  each one. From the end of the scene to the map: 16 s in Mednafen, 21 s in 1.3.1.
+- **A new song while the one before was still being read** got up to two sectors of the old one, and skipped as many of its own seven seconds later (90 ms). song_from() disconnects the drive first.
+- Tested in Mednafen, with the sound recorded and compared with the song files by program: one player and split screen from just before the goal to the best times, no clock left on the first stage, TITLE SCREEN in the pause after the goal,
+  the Mega Radio Station before the goal, quick song changes at the start, the sound test. The web page's jobs for SONG39.PCM and ticker.bin ran in Chromium. A whole race that drove itself to Kenya, and one that ran out of time in Hong Kong, too.
+  Not tested: a real Saturn, MiSTer, link play, 50 Hz.
+- Left: 1368 bytes in 0.BIN and 424 in 1.BIN.
+
 # Outrunners 1.3
 
 - **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 1884 bytes in 0.BIN
