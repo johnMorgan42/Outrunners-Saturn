@@ -4,10 +4,20 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Link play before the car selection (for 1.3.2; in Link Test 3)
+
+- The cable comes first (CALLING), then both go through the menus while they are joined (net_menu, once per field): the top line says which car the other player looks at, has PICKED, or that they are READY. The race
+  begins when both are done (WAITING). If the other one goes back or the cable is pulled, the menus go back to WAITING FOR CHALLENGERS! after a second. The packets have another version (3), so Link Test 2 does not join it.
+- From the arcade: the flag with the other's number on the car they took, 12 of 64 fields on, 4 off, 12 on (ring_mate), and JUST A MOMENT PLEASE (sprites 9290 and 9292, part 10 of RING.BIN). Both can take the same
+  car, as in the arcade: a car file has the seven others as rivals, not its own, so twin_pictures() reads another car's file too and puts those three pictures in the place of the first rivals. Virtua Formula has a small file for this, CAR9.BIN (convert_formula.py): straight, turning, turning hard, with the red light at the back on when it brakes.
+- cable_open() took the console's interrupts off and cable_close() put them on again. The next cable_open() then found one waiting, and with a BIOS that does not take it the game stood still. They stay off now until the CD player.
+- Little room is left: about 700 bytes in 0.BIN and 130 in 1.BIN, before Dream Flying.
+- Tested with two Mednafens joined, 50 with 60 Hz: choosing, the same car twice, Virtua Formula twice, both ready and the race, going back and in again, the other one gone. Not tested: real consoles.
+
 # Link play on real consoles (test, not released)
 
-- **On the web page** it is a tick box, off at first: "Outrunners Link Test 2", whose program is web/program/link-test (`python3 web/src/build.py test`). web/program is still that of 1.3.1. Both discs differ only in 0.BIN, 1.BIN, the length in the boot header and the names.
-  Once it is confirmed: take out the tick box (index.html, style.css, app.js, worker.js, build.py) and the folder, and build web/program anew.
+- **On the web page** it is a tick box, off at first: "Outrunners Link Test 3", whose program is web/program/link-test (`python3 web/src/build.py test`). web/program is still that of 1.3.1. The converters leave out for 1.3.1 what it does not have, CAR9.BIN and part 10 of RING.BIN (OUTRUNNERS_131, set in runner.py).
+  Once it is confirmed: take out the tick box (index.html, style.css, app.js, worker.js, runner.py, build.py), OUTRUNNERS_131 and the folder, and build web/program anew.
 
 - **Report**: two real Saturns (PAL and NTSC-J, one with a Saroo, one with a CD-R) with Sega's own cable stay at CALLING THE OTHER ONE, most likely with 1.1. The code for the cable was the same up to 1.3.1.
 - **The cause, measured with Link Test 1 on a real Japanese Saturn**: 32 bytes take 2405 steps of the timer (4.8 us) by interrupts, and by DMA asked by edge, but 1194 by DMA asked by level, which is what the game used. That is

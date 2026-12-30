@@ -36,6 +36,11 @@ def call(cmd, env=None, **_):
 subprocess.run = call
 
 
+def version(test):
+    """What the converters make: the files of Outrunners 1.3.1, or those of the experimental link play test"""
+    os.environ.pop("OUTRUNNERS_131", 0) if test else os.environ.update(OUTRUNNERS_131="1")
+
+
 def run(line):
     """SCRIPT ARGUMENTS, with A M V for the games, T REF GEN REC for the folders and _ for a space"""
     name, *args = line.split(); names = {"A": A, "M": M, "V": V, "T": T, "REF": REF, "GEN": GEN, "REC": REC}
