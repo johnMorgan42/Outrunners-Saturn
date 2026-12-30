@@ -407,6 +407,18 @@ Any button goes back to the title. A race with any auto-drive in it does not cou
 After a race, finished or not, the map shows the way you took: first close up, with your car driving past the landmarks, then the
 whole world. Any button skips it.
 
+## New in 1.3.2: no hits from cars that are not on the screen
+- Traffic drives on at 33000 to 45000 (the player's top speed is 62000), so after a stop or a crash the vehicles you have passed come from behind. They reach the car within a
+  tick or two of coming into view, and hit it. The arcade does the same: 0x138EB tests a vehicle against the car (0x1262A) from 8 segments behind it on, seen or not. This is a
+  change from the arcade, asked for because players felt hit by nothing.
+- Now a vehicle only hits a player if it was in that player's last picture, and was first seen clear of the car (Vehicle.seen, crash_check). One that comes from behind passes
+  through and is solid again once it is clear of the car.
+- Rivals, the other player in split screen and the one over the cable: each player only feels a car that is in their own picture. A player who drives into the back of another
+  is slowed, the one in front feels nothing unless they see it.
+- Those cars used to vanish as soon as they were an eighth larger than the player's own, 21 units behind it. They now stay until 64 behind, like traffic (0x1800 in draw_rival, draw_foe).
+- To make room, some variables moved from the main program's memory to FAR.
+- Checked in Mednafen, and in two joined ones for the cable, not on a real Saturn. No picture came later than before.
+
 ## New in 1.3: car view, CHECKPOINT call and traffic
 - Until 1.2 the car rose at full size when it sped up hard and hid the road ahead. Now it gets smaller, as in the arcade. view_back(), drive_force().
 - The CHECKPOINT call (arcade sound code 0x3f) comes on the line. It used to wait until the next stage was loaded, about 10 seconds later. The crowd starts 96
