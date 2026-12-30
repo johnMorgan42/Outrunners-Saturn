@@ -4,6 +4,18 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# Link play on real consoles (test, not released)
+
+- **Report**: two real Saturns (PAL and NTSC-J, one with a Saroo, one with a CD-R) with Sega's own cable stay at CALLING THE OTHER ONE, most likely with 1.1. The code for the cable was the same up to 1.3.1.
+- **What is known to work on real consoles** with the same port (first SH-2, 8 bits, no parity) is jo_engine/serial.c of Jo Engine, which reads and writes each byte itself. Ours let the two DMA channels carry the bytes. That is
+  the main difference and the suspect, not yet proven. If a request stays on after a byte has been carried, the channel runs through all 32 at once, nearly nothing is sent, and the old check for a DMA that stands still
+  does not see it. Mednafen, made to behave like that (LINK_RUNAWAY), stays at CALLING THE OTHER ONE with 1.3.1.
+- **Now each byte makes an interrupt** (on_byte in src/cable.c), level 15, vectors 0x60 to 0x62 in a table of our own. All interrupts of the SCU are masked while the port is open, because the blanking has level 15 too.
+  cable_close() puts back the table, the mask and the priority. The packets are the same as before.
+- **-DLINK_TEST** shows figures in the lobby and in a race: OUT and IN bytes, OK whole packets, E bytes lost / bytes that made no sense, the last 8 bytes, P the standby register as it was found. OLD and NEW are how long
+  32 bytes take to go, in steps of 4.8 us: by DMA (level, edge) and by interrupts. About 640 is right. That part needs neither a cable nor a second console.
+- Tested with two Mednafens joined, 50 with 60 Hz: finding each other, a race, back to the options and in again, the cable pulled in a race. Mednafen needed the serial port's interrupts for this. Not tested: real consoles.
+
 # Outrunners 1.3
 
 - **Room**: 1.BIN is loaded to 0x060DF000 now (HIGH_MEM in main.c, saturn.ld, web/src/build.py), 4 KB lower, in what was free behind the sprite lists. Some functions of the menus moved there from 0.BIN. Left: 1884 bytes in 0.BIN

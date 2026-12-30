@@ -12,7 +12,13 @@ typedef struct {
     u8 go, pauses, picks, sides;                    /* ticks to the start; odd = paused; forks decided, a bit for each: right */
     u16 spare, sum;
 } Packet;                                           /* 32 bytes */
+typedef struct { u32 sent, came, good; volatile u16 late, bad; u8 power; } CableState;     /* bytes out, bytes in, whole packets; bytes lost, bytes that made no sense */
+extern CableState cable;
 void cable_open(void);
 void cable_close(void);
 int cable_poll(Packet *in);                         /* the newest one that arrived; 0 = none */
 void cable_send(Packet *out);
+#ifdef LINK_TEST
+void cable_last(u8 *to, int n);
+u32 cable_try(int how);
+#endif

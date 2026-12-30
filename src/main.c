@@ -675,6 +675,28 @@ static void net_end(const char *why)
 
 static int mate_of(int by) { return by == 8 ? 0 : by < chosen ? by : by > chosen ? by - 1 : chosen ? chosen - 1 : 0; }
 
+#ifdef LINK_TEST                                    /* the test disc shows what goes over the cable, in the lobby and in the race */
+static u32 link_took[3];
+COLD static void link_show(int y, int all)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    char b[28], *p;
+    u8 last[8];
+    int i;
+    p = put_num(b, cable.sent, 5, ' '); *p = 0; hud_print(3, y, "OUT "); hud_print(7, y, b);           /* a television may hide the edges */
+    p = put_num(b, cable.came, 5, ' '); *p = 0; hud_print(12, y, " IN "); hud_print(16, y, b);
+    p = put_num(b, cable.good, 4, ' '); *p = 0; hud_print(21, y, " OK "); hud_print(25, y, b);
+    p = put_num(b, cable.late, 2, ' '); *p++ = '/'; p = put_num(p, cable.bad, 2, ' '); *p = 0; hud_print(29, y, " E "); hud_print(32, y, b);
+    if (!all) return;
+    cable_last(last, 8);
+    for (i = 0, p = b; i < 8; i++) { *p++ = hex[last[i] >> 4]; *p++ = hex[last[i] & 15]; *p++ = ' '; }
+    *p = 0; hud_print(3, y + 1, "LAST"); hud_print(8, y + 1, b);
+    hud_print(3, y + 2, "OLD"); hud_print(19, y + 2, "NEW"); hud_print(29, y + 2, pal ? "50HZ" : "60HZ");
+    for (i = 0; i < 3; i++) { p = put_num(b, link_took[i], 5, ' '); *p = 0; hud_print(i == 2 ? 23 : 7 + 6 * i, y + 2, b); }
+    b[0] = 'P'; b[1] = hex[cable.power >> 4]; b[2] = hex[cable.power & 15]; b[3] = 0; hud_print(34, y + 2, b);
+}
+#endif
+
 /* Forks: whoever comes first decides, and tells. Both at once: the host's word counts. */
 COLD static void net_picks(void)
 {
@@ -708,6 +730,9 @@ SMALL static void net_listen(int steps)
     Rival *r = &rival[mate];
     if (!linked) return;
     r->pos += r->speed * steps;
+#ifdef LINK_TEST
+    link_show(8, 0);
+#endif
     if (!cable_poll(&net.in)) {
         net.quiet += steps;
         if (net.quiet > (net.running ? 90 : 1800)) net_end("THE LINK IS LOST");
@@ -3993,6 +4018,9 @@ SMALL static void menu(int songs)
             i = cable_poll(&net.in);
             if (i && net.in.mode == C_CALL) net.heard = 1;
             hud_print(8, 14, net.heard ? "THE OTHER ONE IS THERE  " : t & 32 ? "CALLING THE OTHER ONE   " : "                        ");
+#ifdef LINK_TEST
+            link_show(19, 1);
+#endif
             if (net.heard) calls++;
             if (i) lost = 0; else if (++lost > 60) net.heard = net.in.flags = calls = lost = 0;     /* it went back to its options */
             if (now & (P_START | P_A | P_C)) { say_stop(); talk = 0; }
@@ -4054,6 +4082,10 @@ SMALL static void menu(int songs)
                     net.heard = net.pauses = net.running = net.mine = 0; net.in.flags = 0;
                     net.out.dice = (net.out.dice + 1) * 1103515245 + (timer() << 8) + t;
                     cable_open();
+#ifdef LINK_TEST
+                    for (i = 0; i < 3; i++) link_took[i] = cable_try(i);
+                    hud_print(12, 7, "LINK TEST 1");
+#endif
                     hud_print(8, 9, "JOIN TWO CONSOLES WITH"); hud_print(8, 10, "A LINK CABLE, AND PICK"); hud_print(8, 11, "LINK PLAY ON BOTH.");
                     hud_print(8, 17, "B: BACK");
                     continue;

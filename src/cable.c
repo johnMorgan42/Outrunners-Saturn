@@ -1,5 +1,6 @@
 /* The link cable (HSS-0107): the serial port of the first SH-2, 8 bits, no parity, 1 stop bit, about 105000 bits a second.
- * Its two DMA channels carry the bytes, so that none is lost while a frame is worked out. No interrupts. */
+ * Every byte makes an interrupt, the only ones in this program: they are the highest level there is, and all others stay off.
+ * Until 1.3.1 the two DMA channels carried the bytes. That worked in an emulator and not between two real consoles. */
 #pragma GCC optimize("Os")                         /* 0.BIN has little room */
 #include "types.h"
 #include "cable.h"
@@ -7,83 +8,92 @@
 #define SMR R8(0xFFFFFE00)
 #define BRR R8(0xFFFFFE01)
 #define SCR R8(0xFFFFFE02)
+#define TDR R8(0xFFFFFE03)
 #define SSR R8(0xFFFFFE04)
 #define RDR R8(0xFFFFFE05)
-#define DRCR(c) R8(0xFFFFFE71 + (c))
-#define SAR(c)  R32(0xFFFFFF80 + (c) * 16)
-#define DAR(c)  R32(0xFFFFFF84 + (c) * 16)
-#define TCR(c)  R32(0xFFFFFF88 + (c) * 16)
-#define CHCR(c) R32(0xFFFFFF8C + (c) * 16)
-#define DMAOR   R32(0xFFFFFFB0)
-enum { TIE = 0x80, RIE = 0x40, TE = 0x20, RE = 0x10, RDRF = 0x40, ERRORS = 0x38, SPEED = 7, ROOM = 2048 };
+#define IPRB R16(0xFFFFFE60)
+#define VCRA R16(0xFFFFFE62)
+#define VCRB R16(0xFFFFFE64)
+#define SBYCR R8(0xFFFFFE91)
+#define SCU_IMS R32(0x25FE00A0)
+#define SCU_IST R32(0x25FE00A4)
+#define SYS_IMS R32(0x26000348)                     /* what the console's own program last wrote to it */
+enum { TIE = 0x80, RIE = 0x40, TE = 0x20, RE = 0x10, TDRE = 0x80, RDRF = 0x40, ERRORS = 0x38, SPEED = 7, ROOM = 512, VECTOR = 0x60 };
 
-static u8 rx_room[ROOM] FAR, tx_room[64] FAR;
-#define RX ((volatile u8 *)((u32)rx_room | 0x20000000))      /* past the cache */
-#define TX ((volatile u8 *)((u32)tx_room | 0x20000000))
-static int rd, rx_still, tx_still;
-static u32 rx_seen, rx_how, tx_how;                 /* how a request is seen, by level or by edge: changed if nothing moves */
+static u8 rx[ROOM] FAR, tx[sizeof(Packet)] FAR;
+static volatile u32 wr;                             /* how many bytes came, ever; rx[] has the last ROOM */
+static u32 rd, *old_table, table[128] FAR;          /* where the processor looks up its interrupts: the console's table, and a copy with ours in it */
+static volatile int tx_at;                          /* the next one to go; sizeof(Packet) = all are gone */
+static int tx_still, is_open;
+CableState cable;
 
-static void receive(int at)
+/* One for all three: a byte came, there is room for the next one to go, or a byte was lost. A bit of SSR goes off if it is read as 1 and then written as 0. */
+static void __attribute__((interrupt_handler)) on_byte(void)
 {
-    SCR &= ~RIE;
-    CHCR(0); CHCR(0) = 0;
-    SAR(0) = 0xFFFFFE05; DAR(0) = (u32)&RX[at]; TCR(0) = ROOM - at; DRCR(0) = 1;
-    CHCR(0) = 0x4001 | rx_how;                      /* bytes, to rising addresses, one at a time between the CPU's */
-    SCR |= RIE;
-    rx_seen = (u32)&RX[at]; rx_still = 0;
+    u8 s = SSR;
+    if (s & ERRORS) {                               /* nothing more comes before these are off. The sum will tell */
+        if (s & 0x20) cable.late++;
+        if (s & 0x10) cable.bad++;
+        SSR = (u8)~ERRORS;
+    }
+    if (s & RDRF) { rx[wr & (ROOM - 1)] = RDR; wr++; SSR = (u8)~RDRF; }
+    if (s & TDRE && SCR & TIE) {
+        if (tx_at < (int)sizeof(Packet)) { TDR = tx[tx_at++]; SSR = (u8)~TDRE; cable.sent++; }
+        if (tx_at >= (int)sizeof(Packet)) SCR = RIE | TE | RE;
+    }
+    SSR;                                            /* the writes are done before it returns */
 }
+
+static void mask(u32 level) { __asm__ volatile ("ldc %0, sr" : : "r" (level << 4) : "t"); }
 
 void cable_open(void)
 {
     volatile int i;
+    if (is_open) cable_close();
+    cable.power = SBYCR; SBYCR &= 0xDE;                                  /* the port has its clock */
     SCR = 0; SMR = 0; BRR = SPEED;
     for (i = 0; i < 400; i++) ;                     /* at least one bit's time */
-    SSR; SSR = 0;
-    DMAOR; DMAOR = 1;
-    CHCR(1); CHCR(1) = 0;
+    SSR; SSR = TDRE;                                /* no byte, no errors */
+    wr = rd = 0; tx_at = sizeof(Packet); tx_still = 0;
+    cable = (CableState){ .power = cable.power };
+    SCU_IMS = 0xBFFF; SCU_IST;                      /* nothing from outside the processor: the blanking has the same level */
+    __asm__ volatile ("stc vbr, %0" : "=r" (old_table));
+    for (i = 0; i < 128; i++) table[i] = i >= VECTOR && i < VECTOR + 3 ? (u32)on_byte : old_table[i];
+    __asm__ volatile ("ldc %0, vbr" : : "r" (table) : "memory");
+    VCRA = VECTOR << 8 | (VECTOR + 1); VCRB = (VECTOR + 2) << 8 | (VECTOR + 2);
+    IPRB |= 0xF000;
+    is_open = 1;
     SCR = TE | RE;
-    rx_how = tx_how = 0; rd = tx_still = 0;
-    receive(0);
+    SCR = RIE | TE | RE;
+    mask(14);
 }
 
 void cable_close(void)
 {
-    CHCR(0); CHCR(0) = 0; CHCR(1); CHCR(1) = 0;
-    SCR = 0; DMAOR = 0;
+    if (!is_open) return;
+    mask(15);
+    SCR = 0; SCR; IPRB &= 0x0FFF;
+    __asm__ volatile ("ldc %0, vbr" : : "r" (old_table));
+    SCU_IMS = SYS_IMS;
+    is_open = 0;
 }
 
-static u16 sum_of(const volatile u8 *p)
-{
-    int i;
-    u16 a = 1, b = 0;
-    for (i = 0; i < (int)sizeof(Packet) - 2; i++) { a = (a + p[i]) & 255; b = (b + a) & 255; }
-    return b << 8 | a;
-}
+static u8 at(u32 n) { return rx[n & (ROOM - 1)]; }
 
 int cable_poll(Packet *in)
 {
-    int wr, i, got = 0;
-    u32 now = DAR(0);
-    u8 state = SSR;
-    if (state & ERRORS) { SSR = (u8)~ERRORS & 0xF8; }        /* a byte is lost, the sum will tell */
-    if ((state & RDRF) && now == rx_seen) { if (++rx_still > 4) { RDR; SSR; SSR = (u8)~RDRF & 0xF8; rx_how ^= 0x40; receive(rd = 0); return 0; } }
-    else rx_still = 0;
-    rx_seen = now;
-    wr = now - (u32)RX;
-    if (wr < 0 || wr > ROOM) { receive(rd = 0); return 0; }
-    while (wr - rd >= (int)sizeof(Packet)) {
-        volatile u8 *p = RX + rd;
-        if (p[0] != 0xA5 || p[1] != 0x5A || p[2] != CABLE_VERSION || sum_of(p) != (u16)(p[sizeof(Packet) - 2] << 8 | p[sizeof(Packet) - 1])) { rd++; continue; }
-        for (i = 0; i < (int)sizeof(Packet); i++) ((u8 *)in)[i] = p[i];
-        rd += sizeof(Packet); got = 1;
-    }
-    if (wr > ROOM - 512) {                          /* start again at the top, with what is left over */
-        int left;
-        CHCR(0); CHCR(0) = 0;
-        wr = DAR(0) - (u32)RX; left = wr - rd;
-        for (i = 0; i < left; i++) RX[i] = RX[rd + i];
-        rd = 0;
-        receive(left);
+    u32 end = wr;
+    int i, got = 0;
+    if (!is_open) return 0;
+    if (end - rd > ROOM - 64) rd = end - (ROOM - 64);        /* nobody asked for a while, as when a race loads: only the last ones */
+    cable.came = end;
+    while (end - rd >= sizeof(Packet)) {
+        u16 a = 1, b = 0;
+        if (at(rd) != 0xA5 || at(rd + 1) != 0x5A || at(rd + 2) != CABLE_VERSION) { rd++; continue; }
+        for (i = 0; i < (int)sizeof(Packet) - 2; i++) { a = (a + at(rd + i)) & 255; b = (b + a) & 255; }
+        if (at(rd + i) != b || at(rd + i + 1) != a) { rd++; continue; }
+        for (i = 0; i < (int)sizeof(Packet); i++) ((u8 *)in)[i] = at(rd + i);
+        rd += sizeof(Packet); got = 1; cable.good++;
     }
     return got;
 }
@@ -91,16 +101,46 @@ int cable_poll(Packet *in)
 void cable_send(Packet *out)
 {
     int i;
-    if ((CHCR(1) & 3) == 1) {                       /* the last one is still on its way */
-        if (++tx_still < 5) return;
-        tx_how ^= 0x40;
-    }
+    u16 a = 1, b = 0;
+    if (!is_open) return;
+    if (tx_at < (int)sizeof(Packet) && ++tx_still < 5) return;       /* the last one is still on its way */
     tx_still = 0;
-    out->sync = 0xA55A; out->version = CABLE_VERSION; out->sum = sum_of((const u8 *)out);
-    SCR &= ~TIE;
-    CHCR(1) = 0;
-    for (i = 0; i < (int)sizeof(Packet); i++) TX[i] = ((const u8 *)out)[i];
-    SAR(1) = (u32)TX; DAR(1) = 0xFFFFFE03; TCR(1) = sizeof(Packet); DRCR(1) = 2;
-    CHCR(1) = 0x1001 | tx_how;
-    SCR |= TIE;
+    out->sync = 0xA55A; out->version = CABLE_VERSION;
+    for (i = 0; i < (int)sizeof(Packet) - 2; i++) { a = (a + ((u8 *)out)[i]) & 255; b = (b + a) & 255; }
+    out->sum = b << 8 | a;
+    SCR = RIE | TE | RE;                            /* no more of the last one */
+    for (i = 0; i < (int)sizeof(Packet); i++) tx[i] = ((u8 *)out)[i];
+    tx_at = 0;
+    SCR = TIE | RIE | TE | RE;
 }
+
+#ifdef LINK_TEST
+/* For the test disc. The last N bytes that came */
+void cable_last(u8 *to, int n) { u32 end = wr; while (n--) *to++ = at(end - 1 - n); }
+
+/* How long 32 bytes take to go, in steps of the timer (4.8 us): about 640 if all is well. HOW 0, 1: by DMA as until 1.3.1, asked by level or by edge; 2: by interrupts.
+   0xFFFF: they never went. Needs no cable. With the port open; nothing else is sent meanwhile. */
+static u16 now(void) { u16 h = R8(0xFFFFFE12); return h << 8 | R8(0xFFFFFE13); }
+u32 cable_try(int how)
+{
+    u16 from, t = 0;
+    volatile int i;
+    while (!(SSR & 4) && ++t) ;                     /* the port is quiet */
+    for (i = 0; i < (int)sizeof(Packet); i++) tx[i] = 0x55;
+    from = now();
+    if (how == 2) { tx_at = 0; SCR = TIE | RIE | TE | RE; while (tx_at < (int)sizeof(Packet)) if ((u16)(now() - from) > 8000) { t = 0xFFFF; break; } }
+    else {
+        mask(15);                                   /* or the interrupt would take the request */
+        R32(0xFFFFFFB0); R32(0xFFFFFFB0) = 1; R32(0xFFFFFF9C); R32(0xFFFFFF9C) = 0;
+        R32(0xFFFFFF90) = (u32)tx | 0x20000000; R32(0xFFFFFF94) = 0xFFFFFE03; R32(0xFFFFFF98) = sizeof(Packet); R8(0xFFFFFE72) = 2;
+        R32(0xFFFFFF9C) = 0x1001 | how << 6;
+        SCR = TIE | TE | RE;
+        while ((R32(0xFFFFFF9C) & 3) == 1) if ((u16)(now() - from) > 8000) { t = 0xFFFF; break; }
+    }
+    from = now() - from;
+    SCR = RIE | TE | RE;
+    if (how != 2) { R32(0xFFFFFF9C); R32(0xFFFFFF9C) = 0; R32(0xFFFFFFB0) = 0; mask(14); }
+    tx_at = sizeof(Packet);
+    return t == 0xFFFF ? t : from;
+}
+#endif
