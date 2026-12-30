@@ -1030,13 +1030,14 @@ SMALL static u16 pad_race(void)
     return pads[0];
 }
 
-/* What an engine's pull does to the speed: less drag, helped or hindered by the slope. Fitted to recorded arcade
-   runs of the yellow car, typically within 2 units. */
+/* What a car is pushed by, less drag, helped or hindered by the slope: the arcade's own sum (0xA163 to 0xA863). Half of it, and gain(),
+   goes on the speed each tick. pull: the engine's, times the pedal (-32 to 127) / 64 */
 static s32 net_force(s32 pull, s32 v, int seg)
 {
-    pull -= ((v >> 4) * (v >> 4) >> 8) * 127 / 256 + 3700;
-    return (pull + SIN(road_data[seg].vpitch >> 4) * 68 / 256) / 64;
+    const Road *r = road_data + (seg > 2 ? seg : 2);        /* the road under the car: vpitch looks 12 segments ahead */
+    return (pull + (r[-2].y - r[2].y) * 16 - (s32)((u32)v * v >> 16) - 6144) >> 6;
 }
+static s32 gain(s32 a) { return a / 2 + (a > 0) - (a < 0); }
 
 /* When the speed grows fast without spinning wheels, the car leans back and a cloud comes from under it, one picture a tick and always
    all five. When it is braked hard the car dips (0x7938 in the arcade program). */
@@ -1061,24 +1062,23 @@ static const u8 *swaying(void)
 #define PAD_BRAKE 128                               /* the button: stronger than the arcade's pedal */
 SMALL static s32 drive_force(int gas, int brake, int seg)       /* gas: -32 to 127; brake: 0 to 127 or PAD_BRAKE */
 {
-    s32 pull = gears->pull[gear][speed >> 8], top = gears->ratio[gear] * 0xFFFF >> 8, a, to;
+    s32 top = gears->ratio[gear] * 0xFFFF >> 8, a, to;
     int locked = spin == 2;
-    a = net_force(gas == 127 ? pull : gas == -32 ? -pull / 4 : pull * gas / 127, speed, seg);
+    a = net_force(gears->pull[gear][speed >> 8] * gas >> 6, speed, seg);
     if (gas > 0) {
-        if (a >= gears->spin && spin < 2) spin = 2;                            /* too much for the tyres */
-        else if (a < gears->grip && spin == 2) spin = 0;
-        if (spin == 2) a = gears->slip + 1;
-        if (speed + a > top) a = (top - speed) / 30;
+        if (a >= gears->spin * 2 && spin < 2) spin = 2;                        /* too much for the tyres */
+        else if (a < gears->grip * 2 && spin == 2) spin = 0;
+        if (spin == 2) a = gears->slip * 2;
     } else if (spin == 2) spin = 0;
     if (spin > 2 && --spin == 2) spin = 0;
-    if (gas <= 0 && speed > top) a -= (speed - top) / 30;
+    a = speed + a > top ? (top - speed) / 30 + (speed < top) - (speed > top) : gain(a);
     if (brake) {                                    /* hard: the wheels lock, and go on slipping when the accelerator takes over. A gentle pedal does not (0xA87A, 0xA9D3) */
         a = brake == PAD_BRAKE ? -900 : a - wheel_brake[CAR_KIND] * brake / 128;
         if (speed && spin < 2 && a <= (locked ? -576 : -448)) spin = 2;
     }
     to = speed == 0 && gas > 0 ? gas * 0xFF00 / 127 : (speed << 8) / gears->ratio[gear];
     if (to > 0xFFFF) to = 0xFFFF;
-    rpm += (to - rpm) / (gas > 0 ? 3 : 6);
+    rpm += (to - rpm) / (spin == 2 ? 10 : 3);       /* 0xA9B2, 0xAA9B */
     return a;
 }
 
@@ -1125,10 +1125,9 @@ static void rivals_step(void)
         r->x += dx; r->turn = dx;
         if (gap > 40) help -= gap > 160 ? 60 : (gap - 40) / 2;
         if (gap < -40) help += gap < -100 ? 30 : (-gap - 40) / 2;
-        a = net_force(o->pull[r->speed >> 8] * help >> 8, r->speed, seg);
-        if (a >= o->spin) r->spin = 1; else if (a < o->grip) r->spin = 0;
-        if (r->spin) a = o->slip + 1;
-        r->speed += a;
+        a = net_force((o->pull[r->speed >> 8] * help >> 8) * 127 >> 6, r->speed, seg);
+        if (a >= o->spin * 2) r->spin = 1; else if (a < o->grip * 2) r->spin = 0;
+        r->speed += gain(r->spin ? o->slip * 2 : a);
         if (r->brake) r->brake--;
         if (slow >= 0 && r->speed > slow) { r->speed = slow; r->brake = 8; }
         if (r->speed > top) r->speed = top;
@@ -1177,9 +1176,9 @@ static void game_step(u16 pad)
     if (go_wait) {                                  /* the lights: only the engine answers */
         shift(pad);
         if (linked && !net.running) go_wait = START_WAIT;  /* the other console is still loading */
-        rpm += ((gas > 0 ? 0x1000 + gas * 0xD000 / 127 : 0x1000) - rpm) / 6;
-        if (!who && !--go_wait) { if (!demo_on) { music_play(song_file(music, stage)); ticker_start(music); radio_tune(); if (music == RADIO) radio_talk(1); } go_shown = 45; sound_play(S_GO); sound_play(S_CROWD); }
-        return;
+        rpm += ((gas > 0 ? 0x1000 + gas * 0xEF00 / 127 : 0x1000) - rpm) / 6;
+        if (!who && !--go_wait) { if (!demo_on) { music_play(song_file(music, stage)); ticker_start(music); radio_tune(); if (music == RADIO) radio_talk(1); } go_shown = 30; sound_play(S_GO); sound_play(S_CROWD); }
+        if (go_wait) return;                        /* the car moves off in the same step as GO appears, for both players */
     }
     if (!who && go_shown) go_shown--;
     if (pad & P_LEFT) want = -30;
@@ -2543,7 +2542,7 @@ SMALL static void hud_update(void)
     t = lap[0].t && lap[0].t < 183;                 /* the last stage's time stays for 6 seconds, in yellow */
     put_time(b, t ? lap[0].time : tick - lap[0].from);
     if (!two) ink(31, 1, t || finished ? INK_YELLOW : INK_WHITE, b);
-    t = time_left > 99 * 30 ? 99 : (time_left + 29) / 30;
+    t = time_left > 99 * 30 ? 99 : time_left / 30;       /* rounded down, as in the arcade (0xC701): it leaves 40 at once */
     if (two) {
         hud_half(t); trade(); hud_half(t); trade();
 #ifdef DEBUG

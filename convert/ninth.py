@@ -115,6 +115,7 @@ def gears(rom, put, table, u16, s16, u32):
     where that one takes 8, and ends 4 % faster. The pull that does this here, against the drag in net_force() of main.c:"""
     speed = [0, 40, 64, 128, 192, 208, 232, 252, 256]; pull = [21000, 19700, 20450, 26550, 34500, 34900, 34800, 35200, 35300]
     auto = lambda v: float(np.interp(v, speed, pull))
+    exact = lambda v, f: max(0, round((f - 692 + v * v / 256) / 0.992))         # they were found with an older net_force(), a little off the arcade's
     def curve(p):
         out = []
         while s16(p) >= 0: out.append((u16(p), u16(p + 2))); p += 4
@@ -126,7 +127,7 @@ def gears(rom, put, table, u16, s16, u32):
             pts, p = curve(p)
             if not manual: pts = list(zip(speed, pull))
             else: pts = [(v, int(np.interp(v, *zip(*pts)) * more(v))) for v in sorted({v for v, _ in pts} | set(speed))]
-            body += b"".join(struct.pack("<HH", v, min(f, 65535)) for v, f in pts) + b"\xff\xff\0\0"
+            body += b"".join(struct.pack("<HH", v, min(exact(v, f), 65535)) for v, f in pts) + b"\xff\xff\0\0"
         if manual and n > 1: ratios[-2] = 245
         for t, d in ((0xB04C, bytes([n - 1, *ratios])), (0xB0C0, body)): table(t + 4 * manual, 8, put(d))
     grip = bytearray(rom.b[u32(0xADCC + 4 * LIKE):][:32]); struct.pack_into("<3I", grip, 12, 512, 480, 420); table(0xADCC, 4, put(grip))
