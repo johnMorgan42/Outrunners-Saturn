@@ -4,7 +4,7 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
-# One clock for both players in link play, and both cars at the checkpoints (not released, tested in Mednafen only)
+# One clock for both players in link play, and both cars at the checkpoints (for 1.5.1, tested in Mednafen only)
 
 - **The arcade**, from the twin cabinet in MAME: one clock for both. The first car over a checkpoint adds the time and EXTEND TIME stands on both screens, the second adds nothing. At 0 both stop, then WINNER 1st and LOSER 2nd (sprites 4036, 9330 and
   4037, 9331), no GAME OVER. Cabinets joined by a cable could not be run. A tester with two real Saturns had asked why link play differs from split screen, where the clock was shared already.

@@ -21,10 +21,10 @@ three games.
 inside your browser. Your files are not uploaded anywhere.
 
 It needs a computer with an up-to-date browser and about 8 GB of memory. If the browser runs out of memory, close other tabs and programs, tick "Use less memory" and build again:
-it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.5.cue` and `Outrunners 1.5.bin`. Unpack them into a folder of their own and
+it then makes one thing at a time, which takes about 25 minutes instead of 5 to 7. The download is a zip with `Outrunners 1.5.1.cue` and `Outrunners 1.5.1.bin`. Unpack them into a folder of their own and
 open the `.cue` in an emulator, or copy the folder to a MiSTer.
 
-For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.5/Outrunners 1.5.cue`. A Saroo does not look in folders inside it.
+For a Saroo, copy the folder into `SAROO/ISO`. The two files must be directly in it: `SAROO/ISO/Outrunners 1.5.1/Outrunners 1.5.1.cue`. A Saroo does not look in folders inside it.
 
 ## What you need
 
@@ -81,7 +81,8 @@ With a Saroo (firmware 0.5 or later), Start in the CD player then goes to the Sa
 
 - The discs were tried in Saturn emulators (Ymir, Yabause and Mednafen) and some earlier ones on a MiSTer. OUTRUN45 had garbled graphics on a real Saturn.
   OUTRUN46 corrects the video memory timing that caused it: a race has run well on a Japanese Saturn with a Saroo. More testing there is under way.
-- Outrunners 1.5, the version this builds: the last test disc runs well on a Japanese Saturn with a Saroo. The flicker near checkpoints is gone there, and Dream Flying plays through the loading screen. In Mednafen, whole races reached the goal at 60Hz and 50Hz, in split screen and with two emulators joined for link play. Not tried: a real 50Hz Saturn.
+- Outrunners 1.5.1, the version this builds: link play has one clock for both players, and both cars are shown at the checkpoints. It was tried in Mednafen only, in one player, split screen and link play, not yet on a real Saturn.
+- Outrunners 1.5: the last test disc runs well on a Japanese Saturn with a Saroo. The flicker near checkpoints is gone there, and Dream Flying plays through the loading screen. In Mednafen, whole races reached the goal at 60Hz and 50Hz, in split screen and with two emulators joined for link play. Not tried: a real 50Hz Saturn.
 - Outrunners 1.3.1 adds the reset with A, B, C and Start. It works on a real Saturn with a Saroo, up to the Saroo's menu. Going from a race to the title, split screen and the demo race were also tried in Mednafen.
 - Outrunners 1.3: the right speed on 50Hz consoles, analog controllers, gear buttons to choose, the poses at the car selection, and corrections to the view when speeding up, the traffic,
   the CHECKPOINT call and the grass in Switzerland and Germany. A test disc made on the web page
