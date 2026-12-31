@@ -14,7 +14,8 @@ Places such as 0x9DCC are addresses in the arcade's program.
 - **Memory**: YOU'RE IN CAR NUMBER, WINNER and LOSER are in WORDS.BIN, read into VDP2 memory at 0x78000 before a race, no longer in the program. The BEHIND plate lies behind the sprite list, which is 12 commands shorter with two players
   (174 in split screen). The most used in a split screen race of six stages was 159.
 - Tested with two linked emulators, 50 Hz and 60 Hz: one player left standing, both out of time, both at the goal, the line cut during the race, an Easy clock on one console only. The two clocks were never more than 4 ticks apart except for the moment a
-  checkpoint's time travels over the cable. Not tested: two real Saturns.
+  checkpoint's time travels over the cable. A disc from the web page raced on two linked emulators, too, with a pause.
+  Not tested: two real Saturns.
 
 # Songs skipped on the loading screen after a race, on a real Saturn with a Saroo (for 1.5; gone on that Saturn with Test 4)
 
