@@ -2592,7 +2592,7 @@ SMALL static void hud_half(int t)
     if (say == ready) hud_colours();
     if (say == ready) hud_pic(HUD_AT(11, y + 5), 64, H_READY);
     else if (say == go) hud_pic(HUD_AT(15, y + 5), 64, H_GO);
-    else if (say && say != number) hud_print(13, y + 6, say);
+    else if (say && say != number) hud_print(13, y + (extended && !time_up && !finished ? 8 : 6), say);    /* below the two cars of lap_draw() */
 }
 
 COLD static void put_time(char *p, u32 ticks)
