@@ -135,7 +135,7 @@ def compile_program(w, *flags):
     subprocess.run([f"{gcc}-objcopy", "-O", "binary", "-j", ".high", f"{b}/stage.elf", f"{b}/1.BIN"], check=True)
 
 
-FILES = "CAR? HILL? HALF? MATE? PARTY? THROW? DUO? SHOW? PAIR?? MENU BOARD POSE DEMO IDLE NAME LOAD? PORT? COURSE? TITLE TITLE2 RING CLOSE? HUD ENG? SAY? SAYC? SOUND STAGE??".split()
+FILES = "CAR? HILL? HALF? MATE? PARTY? THROW? DUO? SHOW? PAIR?? MENU BOARD POSE DEMO IDLE NAME LOAD? PORT? COURSE? TITLE TITLE2 RING CLOSE? HUD WORDS ENG? SAY? SAYC? SOUND STAGE??".split()
 
 
 def make_disc(w, out):

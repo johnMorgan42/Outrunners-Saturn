@@ -295,7 +295,7 @@ typedef struct { u16 ctrl, link, pmod, colr, srca, size; s16 xa, ya, xb, yb, xc,
 #define MAXCMD 376                                   /* behind them in VDP1 memory: the arrow after a fork, lap times, song names, lap cars */
 #define ARROW 0x2F00
 #define cmds ((Cmd *)0x060D4000)
-static int ncmd;
+static int ncmd, cmd_spare;                         /* cmd_spare: room behind the list for the word BEHIND */
 /* At 60 pictures a second the next list is copied to one half of its place in VDP1 memory while the other half is being drawn. The command at
    0 jumps to the half that counts. So nothing needs to be copied when the buffers swap, and that can wait until late in the blanking. */
 #define HALF 187                                    /* commands in one half */
@@ -334,7 +334,7 @@ static int oy, clip_now, who;                       /* first line of the view be
 static Cmd *cmd_new(int ctrl)
 {
     Cmd *c = &cmds[ncmd];
-    if (ncmd < (fast ? HALF - 1 : MAXCMD)) ncmd++;
+    if (ncmd < (fast ? HALF - 1 : MAXCMD) - cmd_spare) ncmd++;
     c->ctrl = ctrl; c->link = 0; c->pmod = 0; c->colr = 0; c->grda = 0; c->pad = 0;
     return c;
 }
@@ -414,7 +414,7 @@ static u8 tour;                                     /* all 31 courses in one dri
 #endif
 static int autodrive, load_next, finished, stage, route = ROUTE,          /* route: auto-drive goes right at fork n if bit n is set */
     fade;
-static int easy, manual, manual2, gear, rpm, spin, time_left, time_up;  /* manual: what each player chose; in a race gear is 0 for automatic. time in 1/30 s; easy: 0 arcade, 1 easy, 2 medium, as in the save file */
+static int extended, easy, rest, manual, manual2, gear, rpm, spin, time_left, time_up;  /* manual: what each player chose; in a race gear is 0 for automatic. time in 1/30 s; easy: 0 arcade, 1 easy, 2 medium, as in the save file */
 #ifndef START_TIME
 #define START_TIME 1200
 #endif
@@ -521,8 +521,13 @@ static FAR struct {
     s32 back;                                       /* segments << 15 the road was made longer by */
     int talk, joined, tell;                         /* our announcer still speaks in the menus; joined: both go through the menus together; tell: F_PICKED, F_READY of ours */
     int look;                                       /* net_mate() */
+    int still, result;                              /* still: our time is up and the car stands, or it is at the goal; result: both are, 1 = won, 2 = lost */
     const char *say; int alone;                     /* a race begun over the cable stays without rivals */
 } net;
+static FAR struct { u16 at[2][8]; int n[2], first; } cross;  /* when each player passed the checkpoints, how many, and who was first at the last one. Over the cable 0 is ours */
+#define CROSSED(p) cross.at[p][(cross.n[p] - 1) & 7]
+#define END_WAIT 45                                 /* ticks from the end of the race to WINNER or LOSER */
+#define NET_GUEST (net.joined && net.guest)          /* player 1's clock counts for both */
 #define NET_X (net.guest ? 70 : -70)
 #define other_cars (want_rivals && !two && !net.alone)
 /* The automatic driver, for testing: X, Y and Z held together. Test builds: X alone */
@@ -564,7 +569,7 @@ SMALL static void game_reset(void)
     go_wait = stage ? 0 : START_WAIT; go_said = 0; go_shown = smoke = foe.smoke = 0;
     if (stage == 0) { speed = tick = 0; time_left = START_TIME; time_up = 0; gear = manual; }
     spin = 0; net.back = 0; pull = foe.pull = 0; squat = foe.squat = puff = foe.puff = 0; sway = foe.sway = 0;
-    net.picks = net.sides = net.goal = net.mine = net.running = 0;
+    net.picks = net.sides = net.goal = net.mine = net.running = net.still = net.result = 0; rest = easy;
     next_spawn = 0;
     crash.on = crash.safe = crash.bump = 0; crash.height = 0;
     for (i = 0; i < MAXVEH; i++) veh[i].on = 0;
@@ -722,6 +727,13 @@ COLD static void net_picks(void)
     const Packet *in = &net.in;
     int d = course[stage].depth, was = net.sides;
     if (in->picks < net.picks || (in->picks == net.picks && (!net.guest || in->sides == net.sides))) return;
+    {   /* it was at a checkpoint first: more time for both. We may be further back than one stage */
+        int s = stage, i;
+        for (i = d; i < in->picks; i++) {
+            s = in->sides >> i & 1 ? course[s].right : course[s].left;
+            if (i >= net.picks) { time_left += course[s].extra; extended = 90; }
+        }
+    }
     net.picks = in->picks; net.sides = in->sides;
     route = (route & ~((1 << in->picks) - 1)) | in->sides;           /* for the automatic driver */
     if (link.state == L_CHOSEN && !link.tex_read && (was ^ net.sides) >> d & 1) {
@@ -754,20 +766,22 @@ SMALL static void net_listen(int steps)
 #endif
     if (!cable_poll(&net.in)) {
         net.quiet += steps;
-        if (net.quiet > (net.running ? 90 : 1800)) net_end("THE LINK IS LOST");
+        if (net.quiet > (net.running ? 90 : 1800)) net_end(net.result ? "" : "THE LINK IS LOST");
         return;
     }
     net.quiet = 0;
     if ((s8)(net.in.pauses - net.pauses) > 0) net.pauses = net.in.pauses;
     if (net.in.goal) net.goal = net.in.goal;
-    if (net.in.mode == C_BYE) { net_end(net.goal ? "" : "THE OTHER PLAYER HAS LEFT"); return; }
+    if (net.in.mode == C_BYE) { net_end(net.goal || net.result ? "" : "THE OTHER PLAYER HAS LEFT"); return; }
     if (net.in.mode != C_RACE) return;
     if (!net.running) {
         if (net.in.go && net.in.go < START_WAIT) go_wait = net.in.go - 1;      /* it has begun to count */
         net.running = 1;
+        if (net.guest) rest = net.in.kind;           /* the host's clock counts for both */
         r->pos = AWAY;
     }
     net_picks();
+    if (net.guest && !finished && !net.goal && !net.result && net.in.picks == net.picks && (net.in.clock - time_left > 3 || time_left - net.in.clock > 3)) time_left = net.in.clock;
     {
         s32 to = net_place() + net.in.speed * 1, off = to - r->pos;      /* it was sent a frame ago */
         r->pos = off > 6 << 15 || off < -(6 << 15) ? to : r->pos + off / 4;
@@ -781,8 +795,9 @@ SMALL static void net_tell(int mode)
     Packet *out = &net.out;
     if (!linked && mode == C_RACE) return;
     out->mode = mode; out->at = car_pos + net.back; out->x = car_x; out->speed = speed; out->end = STAGE_END; out->turn = steer * 9 / 30; out->depth = course[stage].depth;
-    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0) | (easy ? F_KIND : 0) | net.tell;
+    out->goal = net.mine; out->by = chosen; out->flags = (net.heard ? F_HEARD : 0) | (braking ? F_BRAKE : 0) | (net.talk ? F_TALK : 0) | (link.state ? F_ROAD : 0) | (net.still ? F_STILL : 0) | net.tell;
     out->go = go_wait; out->pauses = net.pauses; out->picks = net.picks; out->sides = net.sides;
+    out->clock = time_left; out->cross = CROSSED(0); out->kind = easy;
     cable_send(out);
 }
 
@@ -1165,6 +1180,27 @@ touch:
     if (!finished) place = ahead;
 }
 
+/* Two players have one clock, also over the cable, as in the arcade: it goes on until it is at 0 and both cars stand, or are at the goal. */
+SMALL static void clock_step(void)
+{
+    int road = linked && rival[mate].pos > car_pos ? net.in.flags & F_ROAD : link.state;        /* the first car counts */
+    if (!finished || (two && !foe.finished)) {
+        tick++;
+        if (time_left > 0 && !(road && (rest == 1 || (rest && tick & 1)))) time_left--;     /* between stages the easy clock rests, and the medium one runs at half speed */
+#ifdef DEBUG
+        if (autodrive && time_left < 300) time_left = 900;
+#endif
+    }
+    net.still = finished || (time_left == 0 && speed == 0 && !crash.on);
+    if (time_left || !net.still || (finished && (!two || foe.finished)) || (two && !foe.finished && (foe.speed || foe.crash.on))) return;
+    if (linked && !net.result) {
+        s32 other = net_place();
+        if (!(net.in.flags & F_STILL)) return;
+        net.result = 1 + (net.goal || other > car_pos || (other == car_pos && net.guest));
+    }
+    time_up++;
+}
+
 /* One arcade logic step (1/30 s). */
 static void game_step(u16 pad)
 {
@@ -1289,15 +1325,7 @@ static void game_step(u16 pad)
     if (car_x < -max) car_x = -max;
     if (who) return;
     beat++;
-    if (!finished || (two && !foe.finished)) {
-        tick++;
-        if (time_left > 0 && !(link.state && (easy == 1 || (easy && tick & 1)))) time_left--;     /* between stages the easy clock rests, and the medium one runs at half speed */
-#ifdef DEBUG
-        if (autodrive && time_left < 300) time_left = 900;
-#endif
-    }
-    if (time_left == 0 && ((speed == 0 && !crash.on) || finished) && !(finished && (!two || foe.finished))
-        && (!two || foe.finished || (foe.speed == 0 && !foe.crash.on))) time_up++;
+    clock_step();
 }
 
 /* Two players side by side push each other away; one who runs into the back of the other is slowed and gives a shove. Each feels only what
@@ -1828,7 +1856,7 @@ static int party_over(void) { return finished && state_time > PARTY_WAIT + (int)
 COLD static int out_of_time(void)                    /* the clock has stopped a player; one who has reached the goal still has their whole scene */
 {
     int wait = finished && !party_over();
-    if (time_up <= 120 || (!two && finished)) return 0;
+    if (time_up <= (net.result ? END_WAIT + 160 : 120) || (!two && finished)) return 0;
     if (two) { trade(); wait |= finished && !party_over(); trade(); }
     return !wait;
 }
@@ -2078,8 +2106,11 @@ SMALL static void draw_arrow(void)
 }
 
 /* After a checkpoint a little car carries the lap time through the sky, as in the arcade: it comes from the right, stands and
-   flashes for nine seconds, and goes on to the left. The lap clock stands for six seconds, then it shows the new lap. */
-extern const struct { struct { u16 colours[16]; u32 dot[60]; } of[CARS_ALL]; u32 number[2][12]; u16 red[16]; u32 letter[12][8]; } lap_data;
+   flashes for nine seconds, and goes on to the left. The lap clock stands for six seconds, then it shows the new lap.
+   With two players both cars come, the first one above with its time and the other one below with how far BEHIND it was. Each player sees them
+   from when they pass, so the first one sees the other's when that comes, and all go together after four seconds, or four and a half. */
+extern const struct { struct { u16 colours[16]; u32 dot[60]; } of[CARS_ALL]; u32 number[2][12]; u16 red[16]; u32 letter[12][8]; u16 white[16]; u32 behind[84]; } lap_data;
+#define BEHIND_AT 0x2D80                            /* the sprite list ends before it with two players, see cmd_new() */
 #define LAP_TIME(n) (0x3500 + 224 * (n))
 #define LAP_RED 0x36C0
 #define LAP_CAR(n) (0x3E00 + 240 * (n))
@@ -2089,48 +2120,78 @@ static FAR struct { int t, from, time, stage; } lap[2];     /* t: 30 a second si
 SMALL static void lap_load(void)                    /* before a race */
 {
     int n, i;
+    fill32((u32)&cross, 0, sizeof cross);
     for (n = 0; n < 2; n++) {
-        int kind = n ? chosen2 : chosen;
+        int kind = !n ? chosen : linked ? net.look : chosen2;
         volatile u32 *d = (volatile u32 *)(VDP1_VRAM + LAP_CAR(n));
         lap[n].t = lap[n].from = 0; lap[n].stage = -1;
         copy32(VDP1_VRAM + LAP_PAINT(n), lap_data.of[kind].colours, 32);
         for (i = 0; i < 60; i++) {
-            u32 v = lap_data.of[kind].dot[i], m = 0, w = i % 5 == 2 ? lap_data.number[n || (linked && net.guest)][i / 5] : 0;
+            u32 v = lap_data.of[kind].dot[i], m = 0, w = i % 5 == 2 ? lap_data.number[n ^ (linked && net.guest)][i / 5] : 0;
             int k;
             for (k = 0; k < 32; k += 4) if (w >> k & 15) m |= 15u << k;
             *d++ = (v & ~m) | w;
         }
     }
     copy32(VDP1_VRAM + LAP_RED, lap_data.red, 32);
+    if (cmd_spare) copy32(VDP1_VRAM + BEHIND_AT, lap_data.white, 32 + 336);
 }
 
 COLD static void put_time(char *p, u32 ticks);
+SMALL static void lap_write(int row, u32 ticks)
+{
+    volatile u32 *d = (volatile u32 *)(VDP1_VRAM + LAP_TIME(row));
+    char b[12];
+    int i, k;
+    put_time(b, ticks);
+    if (row && b[0] == '0') { b[0] = b[1] = ' '; if (b[2] == '0') b[2] = ' '; }
+    for (k = 0; k < 8; k++) for (i = 0; i < 7; i++) *d++ = b[i] == ' ' ? 0 : lap_data.letter[b[i] == '\'' ? 10 : b[i] == '"' ? 11 : b[i] - '0'][k];
+}
+
+SMALL static void lap_passed(int p, int at)
+{
+    int k = cross.n[p]++ & 7, other = cross.n[p ^ 1] >= cross.n[p], gap;
+    cross.at[p][k] = at;
+    if (!other) cross.first = p;
+    else {
+        gap = at - cross.at[p ^ 1][k];
+        if (gap < 0 || (!gap && linked && p != net.guest)) { cross.first = p; gap = -gap; }      /* the cable was slower than both cars */
+        lap_write(1, gap);
+    }
+    p = cross.first; lap_write(0, cross.at[p][k] - (cross.n[p] > 1 ? cross.at[p][(k - 1) & 7] : 0));
+}
+
 SMALL static void lap_step(int steps)
 {
-    int n, i, k;
+    int n;
     for (n = 0; n <= two; n++) {
         s32 at = n ? foe.car_pos : car_pos;
         if (lap[n].t && (lap[n].t += steps) > 304) lap[n].t = 0;
         if (!LAST && lap[n].stage != stage && at >> 15 >= road_end + 2 && link.state) {
-            volatile u32 *d = (volatile u32 *)(VDP1_VRAM + LAP_TIME(n));
-            char b[12];
             lap[n].stage = stage; lap[n].time = tick - lap[n].from; lap[n].from = tick; lap[n].t = 1;
-            put_time(b, lap[n].time);
-            for (k = 0; k < 8; k++) for (i = 0; i < 7; i++) *d++ = lap_data.letter[b[i] == '\'' ? 10 : b[i] == '"' ? 11 : b[i] - '0'][k];
+            lap_passed(n, tick);
         }
     }
+    if (linked && net.running && net.in.cross != CROSSED(1)) lap_passed(1, net.in.cross);
 }
 
 SMALL static void lap_draw(void)
 {
-    int t = lap[who].t, x = t < 288 ? 336 - 16 * t : 96 - 16 * (t - 288);
+    int t = lap[who].t, both = two || linked, me = linked ? 0 : who, late = both && cross.first != me, stay = !both ? 288 : late ? 138 : 122, row, at = LAP_RED;
     Cmd *c;
-    if (!t || (t > 15 && t < 288 && t % 12 > 8)) return;
-    if (t < 288 && x < 96) x = 96;
-    c = cmd_new(0); c->pmod = 0x0088; c->colr = LAP_PAINT(who) >> 3; c->srca = LAP_CAR(who) >> 3; c->size = 5 << 8 | 12;
-    c->xa = x - 20; c->ya = two ? oy + 31 : 60;
-    c = cmd_new(0); c->pmod = 0x0088; c->colr = LAP_RED >> 3; c->srca = LAP_TIME(who) >> 3; c->size = 7 << 8 | 8;
-    c->xa = x + 96; c->ya = two ? oy + 34 : 64;
+    if (!t || (t > 15 && t < stay && t % 12 > 8)) return;
+    for (row = 0; row <= both; row++, at = BEHIND_AT) {
+        int p = cross.first ^ row, x = 336 - 16 * (p == me ? t : row ? tick - CROSSED(p) : 99), y = (two ? oy + 31 : 60) + 16 * row;
+        if (row && cross.n[p] != cross.n[p ^ 1]) return;        /* it is not here yet */
+        if (x < 96) x = 96;
+        if (t >= stay) x -= 16 * (t - stay);
+        if (x < -90) return;
+        c = cmd_new(0); c->pmod = 0x0088; c->colr = LAP_PAINT(p) >> 3; c->srca = LAP_CAR(p) >> 3; c->size = 5 << 8 | 12;
+        c->xa = x - 20; c->ya = y;
+        c = cmd_new(0); c->pmod = 0x0088; c->colr = at >> 3; c->srca = LAP_TIME(row) >> 3; c->size = 7 << 8 | 8;
+        c->xa = x + 96; c->ya = y + 4 - (two && 1);
+        if (row) { c = cmd_new(0); c->pmod = 0x0088; c->colr = at >> 3; c->srca = (at + 32) >> 3; c->size = 7 << 8 | 12; c->xa = x + 153; c->ya = y + 1; }
+    }
 }
 
 /* 1st or 2nd at the bottom left of each half. When the lead changes it comes twice as large, three times, and then shrinks (0.2 s apart,
@@ -2337,7 +2398,7 @@ COLD static void places_moved(int by)                    /* the road is counted 
 COLD static void keep_places(void)
 {
     int i;
-    all_seen = easy || (linked && net.in.flags & F_KIND) ? 0 : 255;
+    all_seen = rest ? 0 : 255;
     WAS.pos[0] = car_pos; WAS.pos[1] = foe.car_pos; WAS.x[0] = car_x; WAS.x[1] = foe.car_x; WAS.squat[0] = squat; WAS.squat[1] = foe.squat; WAS.height[0] = crash.height; WAS.height[1] = foe.crash.height;
     pull_was = pull; foe_pull_was = foe.pull; go_was = go_wait;
     for (i = 0; i < MAXVEH; i++) WAS.veh[i] = veh[i].on ? (veh[i].seg << 7) + veh[i].frac : -1 << 24;
@@ -2368,7 +2429,6 @@ COLD static void halfway(int on)
 }
 
 /* Engine, tyres and the sounds that belong to a place on the road; once per drawn frame. */
-static int extended;
 static const char *const song[] = { "MAGICAL SOUND SHOWER", "PASSING BREEZE", "SPLASH WAVE", "PICTURE THE RIVERS",
     "BLOW YOUR COOL", "LOOKING FOR THE RAINBOW", "SPEED KING", "ADVENTURE", "SONIC CONTROL", "LAST WAVE", "JINGLE BELL", "MEGA RADIO STATION",
     "MEGA DRIVER", "TRAVEL SEAWARD", "DREAM FLYING", "MEGA DRIVE TITLE", "MEGA DRIVE CAR SELECT", "MEGA DRIVE MODE SELECT",
@@ -2468,18 +2528,28 @@ SMALL static void hud_forks(int y)
 }
 
 /* YOU'RE IN CAR NUMBER 1 or 2: its tiles lie in rows of the text layer that are below the screen, its colours are READY's until then */
-extern const u16 number_data[];                     /* tiles, w, h, 0, 16 colours for each car, two pictures, the tiles */
-#define NUMBER_CHR (HUD_MAP + 0x2000)
-SMALL static void number_load(void)
+/* WORDS.BIN (convert_number.py) lies in the video memory behind the clock's digits, with its tiles; each cell counts them from the start of the file, 0: empty.
+   It also has WINNER 1ST and LOSER 2ND, for the end of a race over the cable. */
+#define WORDS_AT 0x78000
+#define WORD ((const struct { u16 colours[CARS_ALL][16], result[2][16], number[2][6][30], end[2][19][28]; } *)(VDP2_VRAM + WORDS_AT))
+SMALL static void words_show(volatile u32 *d, const u16 *cell, int w, int h, const u16 *colour, int n)     /* colour 0: takes it away */
 {
-    copy32(VDP2_VRAM + NUMBER_CHR, number_data + 4 + 16 * CARS_ALL + 2 * number_data[1] * number_data[2], number_data[0] * 32);
+    int bank = (hud_head + 4)[16 + 16 * n], i;       /* the colours of READY, or of GO; hud_colours brings them back */
+    if (colour) for (i = 1; i < 16; i++) R16(VDP2_CRAM + (bank * 16 + i) * 2) = colour[i];
+    for (; h--; d += 64) for (i = 0; i < w; i++, cell++) if (*cell) d[i] = colour ? (u32)bank << 16 | (WORDS_AT / 32 + *cell) : HUD_BLANK;
 }
 SMALL static void number_show(int x, int y, int n)
 {
-    const u16 *c = number_data + 4 + 16 * CARS_ALL + n * number_data[1] * number_data[2];
-    int bank = (hud_head + 4)[16 + 16 * n], i, j;        /* the colours of READY, or of GO; hud_colours brings them back */
-    for (i = 1; i < 16; i++) R16(VDP2_CRAM + (bank * 16 + i) * 2) = number_data[4 + 16 * (n && !linked ? chosen2 : chosen) + i];
-    for (j = 0; j < number_data[2]; j++) for (i = 0; i < number_data[1]; i++, c++) if (*c) *HUD_AT(x + i, y + j) = (u32)bank << 16 | (NUMBER_CHR / 32 + *c);
+    words_show(HUD_AT(x, y), WORD->number[n][0], 30, 6, WORD->colours[n && !linked ? chosen2 : chosen], n);
+}
+
+/* When the time is up for both consoles, as in the arcade: the place stands, the word above it comes and goes, 2/3 of a second each */
+SMALL static void end_show(void)
+{
+    int n = net.result - 1, t = time_up - END_WAIT;
+    if (t < 0) return;
+    words_show(HUD_AT(6, 15), WORD->end[n][8], 28, 11, WORD->result[n], 1);
+    words_show(HUD_AT(6, 7), WORD->end[n][0], 28, 8, t % 40 < 20 ? WORD->result[n] : 0, 1);
 }
 
 COLD static void hud_stage(int y, int at)
@@ -2567,15 +2637,16 @@ SMALL static void hud_update(void)
     }
     if (cars_shown) { b[0] = '0' + place; b[1] = '/'; b[2] = linked ? '2' : '1' + RIVALS; b[3] = 0; hud_print(31, 4, "POS "); hud_print(35, 4, b); }
     else if (net.alone) hud_print(31, 4, "       ");
-    if (!LAST && !link.state && (car_pos >> 15) > road_end - 200) hud_forks(6);
+    if (!LAST && !link.state && !net.result && (car_pos >> 15) > road_end - 200) hud_forks(6);
     else if (!titled) hud_print(2, 6, "                                    ");
+    if (net.result) { end_show(); return; }
     hud_print(2, 25, go_wait ? keys_of(0) : "              ");
     hud_print(2, 26, go_wait ? keys_of(1) : "                ");
     hud_print(2, 24, autodrive ? "AUTO DRIVE" : "          ");
     if (!go_wait) hud_print(15, 11, finished && LAST && (cars_shown || net.goal) ? rank[place - 1] : "         ");
     if (linked && !net.running) { net.say = "WAITING FOR THE OTHER PLAYER"; net.said = 2; }
     if (net.said) { net.said--; hud_print(6, 20, net.said ? net.say : "                            "); }
-    hud_print(13, 9, time_up ? "  GAME  OVER  " : extended ? " EXTEND TIME " : "              ");
+    hud_print(13, cmd_spare ? 5 : 9, time_up ? "  GAME  OVER  " : extended ? " EXTEND TIME " : "              ");
     {   /* READY, GO */
         static int shown;
         int i, want = go_wait > 30 ? 1 : go_wait ? 2 : go_shown ? 3 : 0;
@@ -4260,18 +4331,18 @@ SMALL static void menu(int songs)
             if (row == 5 && players != 1) row = now & P_UP ? 4 : 6;        /* player 2 only where there is one */
             i = now & P_RIGHT ? 1 : now & P_LEFT ? -1 : row < 6 && now & (P_A | P_C) ? 1 : 0;
             if (i && row == 0) tour ^= 1;
-            if (i && row == 1) easy = (easy + 3 + i) % 3;   /* to the right: easy, medium, arcade */
+            if (i && row == 1 && !NET_GUEST) easy = (easy + 3 + i) % 3;   /* to the right: easy, medium, arcade */
             if (i && row == 2 && songs) { music = (music + songs + i) % songs; }
             if (i && row == 3) lock30 ^= 1;
             if (i && (row == 4 || row == 5) && !analog[row - 4].kind) swapped[row - 4] ^= 1;
             if (players == 2) tour = 0;             /* the cable knows only forks */
             for (i = 0; i < 8; i++) {
-                int y = 6 + 2 * i - (i > 5 && players != 1 ? 2 : 0), k = i & 1;
+                int y = 6 + 2 * i - (i > 5 && players != 1 ? 2 : 0), k = i & 1, kind = NET_GUEST ? net.in.kind : easy;
                 if (i == 5 && players != 1) continue;
                 hud_print(5, y, i == row ? ">" : " "); hud_print(7, y, label[i]);
                 if (i < 6) {
                     hud_print(16, y, "                        ");
-                    hud_print(16, y, i > 3 ? analog[k].kind == K_3D ? "3D CONTROL PAD" : analog[k].kind ? "ARCADE RACER" : swapped[k] ? "GEARS L, R  SONG Y, Z" : "GEARS Y, Z  SONG L, R" : i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? easy == 1 ? "EASY" : easy ? "MEDIUM" : "ARCADE" : i == 3 ? lock30 || players == 2 ? pal ? "25, LOCKED" : "30, LOCKED" : pal ? "50" : "60" : song[music]);
+                    hud_print(16, y, i > 3 ? analog[k].kind == K_3D ? "3D CONTROL PAD" : analog[k].kind ? "ARCADE RACER" : swapped[k] ? "GEARS L, R  SONG Y, Z" : "GEARS Y, Z  SONG L, R" : i == 0 ? tour ? "SATURN MODE" : "ARCADE MODE" : i == 1 ? kind == 1 ? "EASY" : kind ? "MEDIUM" : "ARCADE" : i == 3 ? lock30 || players == 2 ? pal ? "25, LOCKED" : "30, LOCKED" : pal ? "50" : "60" : song[music]);
                 }
             }
             tour_best();
@@ -4683,11 +4754,12 @@ from_title:
     menu(songs);
     next = demo_on ? demo_start() : 0;
     if (!demo_on) {
-        char all[] = "|CAR0.BIN|ENG0.BIN|THROW0.BIN|SAYR.BIN|STAGE00.BIN|STAGE00.TEX|", pair[] = "|DUO0.BIN|DUO0.BIN|ENG0.BIN|SAYR.BIN|STAGE00.BIN|PAIR00.BIN|";
+        char all[] = "|CAR0.BIN|ENG0.BIN|THROW0.BIN|SAYR.BIN|STAGE00.BIN|STAGE00.TEX|WORDS.BIN|", pair[] = "|DUO0.BIN|DUO0.BIN|ENG0.BIN|SAYR.BIN|STAGE00.BIN|PAIR00.BIN|WORDS.BIN|";
         all[4] += chosen; all[13] += chosen; all[24] += chosen; pair[4] += chosen; pair[13] += chosen2; pair[22] += chosen;
         loading_open(two ? pair : all);
     }
-    radio.words = radio.cars = 0; load_cars(); if (!demo_on) load("SAYR.BIN", SAY_MEM);
+    radio.words = radio.cars = 0; load_cars(); if (!demo_on) { load("SAYR.BIN", SAY_MEM); load("WORDS.BIN", VDP2_VRAM + WORDS_AT); }
+    cmd_spare = two || linked ? 12 : 0;
     link.state = L_NO; tick = speed = foe.speed = 0; old_pad = old_pad2 = 0xFFFF;
     helped[0] = helped[1] = 0;
 new_stage:
@@ -4708,7 +4780,7 @@ new_stage:
     car_pos = (road_end - NEAREND) << 15; speed = 40000; if (two) { foe.car_pos = car_pos - (30 << 15); foe.speed = speed; } else stream_textures(car_pos >> 15, 1 << 22);
 #endif
     if (!two) stream_textures(0, 1 << 20);
-    number_load(); lap_load(); if (go_wait) flag_load(); copy32(VDP1_VRAM + ARROW, arrow_data, 1440 + 96);
+    lap_load(); if (go_wait) flag_load(); copy32(VDP1_VRAM + ARROW, arrow_data, 1440 + 96);
     due = behind = 0; fresh = 1; drawing = 0; fade = 255; fast = !linked && !lock30; slowest = fast ? 1 : 2; COUNT(if (!stage || demo_on) fill32((u32)&pace, 0, sizeof pace)); if (fast) VDP1(0x0A) = 0x5000 | (CLEARED - 1); keep_places(); cur = 0; mix.count = 0; effects_reset(); movers_reset();
 #ifdef GOAL                                         /* test: the colours that the sky has by then */
     find_lead(); for (i = 0; i < 100; i++) { fade_colours(); fade_show(); }
@@ -4845,18 +4917,19 @@ new_stage:
         }
         if (!LAST && !link.state && (lead_pos >> 15) >= road_end + 2) {        /* whoever is in front chooses the road */
             s32 x = lead_pos == car_pos ? car_x : foe.car_x;
-            int right = x >= 0, depth = course[stage].depth;
+            int right = x >= 0, depth = course[stage].depth, first = 1;
             if (linked) {
 #ifdef FORKBOTH                                     /* test: as if both had decided at once, each their own way */
                 if (net.guest && net.picks > depth) { net.sides ^= 1 << depth; right = net.sides >> depth & 1; }
                 else
 #endif
-                if (net.picks > depth) right = net.sides >> depth & 1;      /* the other one was here first */
+                if (net.picks > depth) { right = net.sides >> depth & 1; first = 0; }      /* the other one was here first */
                 else { net.sides |= right << depth; net.picks = depth + 1; }
             }
             next = TOUR ? course[stage].after : right ? course[stage].right : course[stage].left;
             link_start(right, next);
-            time_left += course[next].extra; extended = 90; sound_play(S_CROWD); sound_play(S_CHECK);
+            if (first) { time_left += course[next].extra; extended = 90; }
+            sound_play(S_CROWD); sound_play(S_CHECK);
         }
 #ifdef HOP                                          /* test: from the beginning of every stage to shortly before its end */
         time_left = 2000;
