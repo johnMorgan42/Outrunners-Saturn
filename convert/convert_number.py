@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""YOU'RE IN CAR NUMBER 1 ! (or 2), which the arcade shows before a race, for the text layer.
+"""YOU'RE IN CAR NUMBER 1 ! (or 2), which the arcade shows before a race, and WINNER 1ST and LOSER 2ND after one with two players, for the text layer.
 usage: convert_number.py orunners.zip TOOLSDIR REFDIR OUTDIR [SHEET.png]
-Writes number.bin: {u16 tiles, u16 w, u16 h, u16 0}, 16 colours for each of the nine cars (Virtua Formula has the blue of the third), two pictures of w x h cells, then the tiles, 32 bytes each.
-Tile 0 is empty. And flag.bin: 16 colours for each car, then the flags with 1 and 2, 40 x 40 pixels of 4 bits."""
+Writes WORDS.BIN: 16 colours for each of the nine cars (Virtua Formula has the blue of the third), 16 for WINNER and for LOSER, two pictures of
+30 x 6 cells, two of 28 x 19, then the tiles, 32 bytes each. The cells count from the start of the file, 0: empty.
+And flag.bin: 16 colours for each car, then the flags with 1 and 2, 40 x 40 pixels of 4 bits."""
 import struct, sys
 sys.path.insert(0, sys.argv[2])
 import numpy as np
@@ -32,20 +33,32 @@ numbers = [np.stack([digit(n, w) for w in KINDS], -1) for n in (0, 1)]
 pens = [tuple(t) for t in np.unique(np.concatenate([n.reshape(-1, len(KINDS)) for n in numbers]), axis=0) if t[0] >= 0]
 colours = [int(c) for c in np.unique(words) if c >= 0]; FIRST = len(colours) + 1
 print("colours", len(colours), len(pens)); assert len(colours) + len(pens) < 16
+FIRST_TILE = (32 * (len(KINDS) + 2) + 2 * 2 * (WIDE * HIGH + 28 * 19) + 31) // 32
 tiles, cells = [bytes(32)], []
+def add(q):
+    for y in range(0, q.shape[0], 8):
+        for x in range(0, q.shape[1], 8):
+            t = q[y:y + 8, x:x + 8]; k = (t[:, ::2] << 4 | t[:, 1::2]).tobytes()
+            if k not in tiles: tiles.append(k)
+            i = tiles.index(k); cells.append(i and FIRST_TILE - 1 + i)
 for n in numbers:
     q = np.zeros(words.shape, "u1")
     for i, c in enumerate(colours): q[words == c] = i + 1
     for i, t in enumerate(pens): q[(n == t).all(-1)] = FIRST + i
-    for y in range(0, HIGH * 8, 8):
-        for x in range(0, WIDE * 8, 8):
-            t = q[y:y + 8, x:x + 8]; k = (t[:, ::2] << 4 | t[:, 1::2]).tobytes()
-            if k not in tiles: tiles.append(k)
-            cells.append(tiles.index(k))
+    add(q)
+ends = []
+for word, place, colour, x, wide in ((4036, 9330, 0x1650, 52, 108), (4037, 9331, 0x1660, 76, 96)):      # where they stand on the arcade's screen; the corner is at (48, 56)
+    a = np.full((19 * 8, 28 * 8), -1)
+    for p, px, py in ((part(word, colour), x, 62), (part(place, colour), wide, 120)):
+        q = a[py - 56:py - 56 + p.shape[0], px - 48:px - 48 + p.shape[1]]; q[p >= 0] = p[p >= 0]
+    pen = [int(c) for c in np.unique(a) if c >= 0]; assert len(pen) < 16; q = np.zeros(a.shape, "u1")
+    for i, c in enumerate(pen): q[a == c] = i + 1
+    ends.append(([0] + pen + [0] * 15)[:16]); add(q)
 print("tiles", len(tiles))
 be = lambda l: struct.pack(">%dH" % len(l), *l)
-table = [([0] + colours + [int(t[k]) for t in pens] + [0] * 15)[:16] for k in range(len(KINDS))]
-open(f"{OUT}/number.bin", "wb").write(be([len(tiles), WIDE, HIGH, 0]) + b"".join(map(be, table)) + be(cells) + b"".join(tiles))
+table = [([0] + colours + [int(t[k]) for t in pens] + [0] * 15)[:16] for k in range(len(KINDS))] + ends
+out = (b"".join(map(be, table)) + be(cells)).ljust(32 * FIRST_TILE, b"\0") + b"".join(tiles[1:]); assert len(out) < 0x7800
+open(f"{OUT}/WORDS.BIN", "wb").write(out)
 
 # the flag that stands on the car while the view flies up to it, with the same number (0x33A32 in the arcade program lists its colours)
 FPAL = rom.palette(0)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The little car that carries the lap time across the sky after a checkpoint. usage: convert_lap.py orunners.zip TOOLSDIR REFDIR OUTDIR
 Writes lap.bin: for each of the eight cars 16 colours and 40 x 12 pixels of 4 bits; the numbers 1 and 2, 8 x 12 each, in colours 14 (black)
-and 15 (white) of the car; then 16 colours and twelve letters of 8 x 8: 0 to 9, ' and "."""
+and 15 (white) of the car; then 16 colours and twelve letters of 8 x 8: 0 to 9, ' and ". Last 16 colours for the letters in white that also
+serve the word BEHIND, and that word, 56 x 12."""
 import struct, sys
 sys.path.insert(0, sys.argv[2])
 import numpy as np
@@ -37,5 +38,10 @@ letters = [0xA9E1 + 8 * d for d in range(10)] + [0xA999, 0xA971]; out += struct.
 for a in letters:
     d = rom.spr[(0xD0000 | a) * 4:][:32].reshape(8, 4); q = np.stack([d >> 4, d & 15], -1).reshape(8, 8); q = np.where(q == 15, 0, q).astype("u1")
     out += pack(q); show.append(np.pad(HUD[0xC0 + q.astype(int)], ((0, 4), (0, 32), (0, 0))))
+used = {int(c) for a in letters for d in [rom.spr[(0xD0000 | a) * 4:][:32]] for c in np.stack([d >> 4, d & 15]).ravel()} - {0, 15}
+a = np.array(rom.part(0x34, 9783, 0x1680, HUD)); solid = a[..., 3] > 127; table = np.unique(a[..., :3][solid], axis=0); late = [c15(HUD[0x90 + i]) for i in range(16)]
+free = [i for i in range(1, 16) if i not in used]; q = np.zeros((12, 56), "u1"); assert a.shape[:2] == q.shape and len(table) <= len(free)
+for i, c in zip(free, table): late[i] = c15(c); q[solid & (a[..., :3] == c).all(-1)] = i
+out += struct.pack(">16H", 0, *late[1:]) + pack(q)
 open(f"{OUT}/lap.bin", "wb").write(out); print("lap", len(out))
 if len(sys.argv) > 5: Image.fromarray(np.vstack([np.hstack(show[k:k + 4] ) for k in (0, 4)] + [np.hstack(show[8:10] + show[10:12]), np.hstack(show[12:16]), np.hstack(show[16:20]), np.hstack(show[18:22])])).resize((960, 432), 0).save(sys.argv[5])

@@ -40,7 +40,6 @@ _\name:
     .align 5
     .section .high, "ax"
     blob ticker_data, "gen/ticker.bin"
-    blob number_data, "gen/number.bin"
     blob arrow_data, "gen/arrow.bin"
     blob lap_data, "gen/lap.bin"
     .align 5

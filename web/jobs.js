@@ -21,7 +21,7 @@ export const JOBS = [
   { name: "the title", weight: 6, run: ["convert_title A T GEN REF"], out: "TITLE.BIN TITLE2.BIN" },
   { name: "the demo", weight: 4, run: ["convert_demo A T GEN REF"], out: "DEMO.BIN" },
   { name: "the portraits", weight: 10, run: ["convert_idle A T GEN REF", "convert_load GEN", "convert_lap A T REF GEN", "portrait V GEN", "small V GEN"], out: "IDLE.BIN PORT?.BIN COURSE?.BIN LOAD?.BIN lap.bin" },
-  { name: "the signs", weight: 6, run: ["hud", "ticker", "number", "arrow", "board", "pose"].map(n => `convert_${n} A T REF GEN`).concat("convert_sign A T GEN"), out: "HUD.BIN BOARD.BIN POSE.BIN ticker.bin number.bin flag.bin arrow.bin sign.bin" },
+  { name: "the signs", weight: 6, run: ["hud", "ticker", "number", "arrow", "board", "pose"].map(n => `convert_${n} A T REF GEN`).concat("convert_sign A T GEN"), out: "HUD.BIN BOARD.BIN POSE.BIN ticker.bin WORDS.BIN flag.bin arrow.bin sign.bin" },
   { name: "the car selection", weight: 5, run: ["convert_ring A T REF GEN V"], out: "RING.BIN" },
   { name: "the world map", weight: 14, run: ["convert_map A T GEN REF V", "convert_close A T GEN REF V"], out: "MENU.BIN CLOSE?.BIN" },
   { name: "the name entry", weight: 6, run: ["crew V REF/menu/name8.npz", "convert_name A T GEN REF"], out: "NAME.BIN" },
@@ -33,5 +33,5 @@ export const JOBS = [
   // what is added to files of the others
   { name: "Virtua Formula's engine and jingle", weight: 8, after: ["ENG0.BIN", "SAYB.BIN"], mega: ["jingle"], run: ["engine GEN", "jingle REC/mega/jingle.wav GEN"], out: "ENG8.BIN SAYB.BIN", replaces: ["SAYB.BIN"] },
   { name: "the presenter's pauses", weight: 1, lengths: RADIO.map((_, i) => `SONG${11 + i}.PCM`), out: "remarks.bin" },
-  { name: "the program", weight: 1, after: "sin sign flag remarks say83 ticker number arrow lap".split(" ").map(n => n + ".bin"), program: true, out: "0.BIN 1.BIN IP" },
+  { name: "the program", weight: 1, after: "sin sign flag remarks say83 ticker arrow lap".split(" ").map(n => n + ".bin"), program: true, out: "0.BIN 1.BIN IP" },
 ];

@@ -11,7 +11,7 @@ EM = ["-s", "MODULARIZE=1", "-s", "ALLOW_MEMORY_GROWTH=1", "-s", "ENVIRONMENT=we
 
 if "program" in what:                                       # the port's own program, with zeros where pieces of the games go (src/crt0.s)
     import build; to = f"{WEB}/program"
-    SIZES = {"0.BIN": {"sin": 10240, "sign": 3264, "flag": 1888, "remarks": 576, "say83": 6968}, "1.BIN": {"ticker": 2892, "number": 5720, "arrow": 1536, "lap": 2960}}
+    SIZES = {"0.BIN": {"sin": 10240, "sign": 3264, "flag": 1888, "remarks": 576, "say83": 6968}, "1.BIN": {"ticker": 2892, "arrow": 1536, "lap": 3328}}
     SYMBOL = {"remarks": "remark_times"}
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(f"{d}/gen"); os.makedirs(to, exist_ok=True)
