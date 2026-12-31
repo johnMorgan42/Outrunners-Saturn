@@ -4,6 +4,18 @@ These are the notes kept while the port was made, newest disc first. They were w
 gen/, formula/, build.sh, teststub/, ymir/, record/*.sh and the pictures and films they mention are not all in this repository. What build.py does now is in the README.
 Places such as 0x9DCC are addresses in the arcade's program.
 
+# One clock for both players in link play, and both cars at the checkpoints (not released, tested in Mednafen only)
+
+- **The arcade**, from the twin cabinet in MAME: one clock for both. The first car over a checkpoint adds the time and EXTEND TIME stands on both screens, the second adds nothing. At 0 both stop, then WINNER 1st and LOSER 2nd (sprites 4036, 9330 and
+  4037, 9331), no GAME OVER. Cabinets joined by a cable could not be run. A tester with two real Saturns had asked why link play differs from split screen, where the clock was shared already.
+- **Link play**: each console counts the clock itself and adds the time for whichever car crosses first. The second player's console takes over the first one's clock when they are more than 3 ticks apart, and the first player's setting (Easy, Medium, Arcade)
+  counts for both. The race ends when both cars stand. If the cable is lost, each goes on alone with the clock it has, and it ends with GAME OVER. The packet is 36 bytes and the version 4, so both Saturns need the same disc.
+- **Checkpoints**, as in the arcade: the first car with its time and 16 lines below the second with how far BEHIND it was (sprite 9783), in link play and in each half of a split screen. They leave after 122 ticks, or 138 for the second car. One player: as before.
+- **Memory**: YOU'RE IN CAR NUMBER, WINNER and LOSER are in WORDS.BIN, read into VDP2 memory at 0x78000 before a race, no longer in the program. The BEHIND plate lies behind the sprite list, which is 12 commands shorter with two players
+  (174 in split screen). The most used in a split screen race of six stages was 159.
+- Tested with two linked emulators, 50 Hz and 60 Hz: one player left standing, both out of time, both at the goal, the line cut during the race, an Easy clock on one console only. The two clocks were never more than 4 ticks apart except for the moment a
+  checkpoint's time travels over the cable. Not tested: two real Saturns.
+
 # Songs skipped on the loading screen after a race, on a real Saturn with a Saroo (for 1.5; gone on that Saturn with Test 4)
 
 - **What two films of Test 2 show**, their sound compared with the song files: after the goal (Dream Flying) and after Game Over (the race's song) the last 0.37 s, which is the whole ring in sound memory, came again, twice within half a second,
